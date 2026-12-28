@@ -157,6 +157,7 @@ struct WatchScreen: View {
                 }
               }
               .animation(.smooth(duration: 0.2), value: model.pool.boost == nil)
+              .sensoryFeedback(trigger: model.pool.boost != nil) { was, now in now && !was ? .impact(weight: .medium, intensity: 0.9) : nil }
               .gesture(SpeedHold(pool: model.pool, locks: $locksSpeed, width: width,
                                  wheel: WheelHold(began: { wheelBegan($0, width: width, full: full) },
                                                   moved: { wheelMoved($0) }, ended: wheelEnded)) {

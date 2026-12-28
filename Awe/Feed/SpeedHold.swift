@@ -52,7 +52,8 @@ struct SpeedHold: UIGestureRecognizerRepresentable {
                 pool.boost = 2
                 // 暂停着长按：直接用倍速放起来，松手后接着放
                 if pool.clock.isPaused { pool.resume() }
-                c.hit.impactOccurred()
+                // 开始的那下震动交给 SwiftUI 的 sensoryFeedback（更稳），这里只把后面锁定/松手的发生器预热好
+                c.hit.prepare()
                 c.tick.prepare()
             }
         case .changed:
