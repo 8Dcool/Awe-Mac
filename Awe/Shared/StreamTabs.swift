@@ -63,12 +63,14 @@ struct StreamFlash: View {
     let stream: Stream
     /// 正在横着划
     let isSwiping: Bool
+    /// 常驻：一直显示当前频道的胶囊（视频页顶部用），不自动隐藏
+    var persistent = false
     @State private var isShown = false
     @State private var picksCity = false
 
     var body: some View {
         ZStack {
-            if isShown || isSwiping {
+            if isShown || isSwiping || persistent {
                 Button { if stream == .nearby { picksCity = true } } label: {
                     VStack(spacing: 5) {
                         HStack(spacing: 4) {
@@ -94,6 +96,7 @@ struct StreamFlash: View {
         .background(Color.clear.sheet(isPresented: $picksCity) { CityPicker().preferredColorScheme(.dark) })
         .sensoryFeedback(.selection, trigger: stream)
         .task(id: "\(stream)|\(isSwiping)|\(picksCity)|\(Locator.shared.city?.code ?? "")") {
+            if persistent { return }
             guard started, !isSwiping else { started = true; isShown = isSwiping; return }
             isShown = true
             try? await Task.sleep(for: .seconds(1))

@@ -192,29 +192,22 @@ struct WatchScreen: View {
                           .transition(.opacity)
                   }
               }
-              // 顶部频道栏：有它就不用再飘频道名
+              // 顶部：当前频道的胶囊（居左，划动在胶囊里反馈切换）+ 搜索
               if showsChannels {
-                  VStack(spacing: 0) {
-                      LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom)
-                          .frame(height: safe.top + 86)
-                      Spacer(minLength: 0)
-                  }
-                  .allowsHitTesting(false)
-                  HStack(spacing: 14) {
-                      StreamTabs()
+                  HStack(spacing: 10) {
+                      StreamFlash(stream: router.stream, isSwiping: isSwiping, persistent: true)
                       Spacer(minLength: 8)
                       Button { router.open(.search) } label: {
-                          Image(systemName: "magnifyingglass").font(.title3.weight(.semibold)).frame(width: 40, height: 40).contentShape(.rect)
+                          Image(systemName: "magnifyingglass").font(.title3.weight(.semibold))
+                              .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4)
+                              .frame(width: 44, height: 44).contentShape(.rect)
                       }
                       .buttonStyle(.plain)
                       .accessibilityLabel("搜索")
                   }
-                  .foregroundStyle(.white)
-                  .shadow(color: .black.opacity(0.4), radius: 4)
-                  .padding(.horizontal, 16)
-                  .frame(height: 44)
+                  .padding(.horizontal, 14)
                   .padding(.top, safe.top + 2)
-                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
               } else if isMain {
                   StreamFlash(stream: router.stream, isSwiping: isSwiping)
                       .position(x: (width - safe.trailing + safe.leading) / 2, y: press.barY)
