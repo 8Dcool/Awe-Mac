@@ -21,6 +21,11 @@ struct WatchScreen: View {
     @State private var writes = false
     /// 按住倍速时滑到了锁定的位置
     @State private var locksSpeed = false
+    /// 长按中间冒出的轮盘：圆心、当前选中的那颗
+    @State private var wheelCenter: CGPoint?
+    @State private var wheelMain: Int?
+    /// 松手落在清晰度上之后，档位条出现在这个高度（nil = 不显示）
+    @State private var qualityAt: CGFloat?
     /// 文案展开了，和它能点的范围
     @State private var readsAll = false
     @State private var captionHit = CGRect.zero
@@ -148,9 +153,27 @@ struct WatchScreen: View {
                 }
               }
               .animation(.smooth(duration: 0.2), value: model.pool.boost == nil)
-              .gesture(SpeedHold(pool: model.pool, locks: $locksSpeed) {
+              .gesture(SpeedHold(pool: model.pool, locks: $locksSpeed, width: width,
+                                 wheel: WheelHold(began: { wheelBegan($0, width: width, full: full) },
+                                                  moved: { wheelMoved($0) }, ended: wheelEnded)) {
                   model.current.map { !$0.isGallery && $0.live == nil } == true && !writes
               })
+              .overlay {
+                  if let c = wheelCenter, let post = model.current {
+                      RadialWheel(center: c, petals: wheelPetals(post), selected: wheelMain)
+                  }
+              }
+              .overlay {
+                  if let y = qualityAt, let post = model.current {
+                      QualityPicker(width: width, y: y, levels: [.auto] + post.qualities,
+                                    current: model.pool.clock.pendingQuality ?? model.pool.clock.quality,
+                                    pick: { model.pool.setQuality($0); withAnimation(.smooth(duration: 0.2)) { qualityAt = nil } },
+                                    dismiss: { withAnimation(.smooth(duration: 0.2)) { qualityAt = nil } })
+                          .transition(.opacity)
+                  }
+              }
+              .animation(.smooth(duration: 0.2), value: qualityAt)
+              .sensoryFeedback(.selection, trigger: wheelMain)
               if let fold, let post = model.current {
                   deck(post, in: fold.second, trailing: fold.isTabletop ? 0 : safe.trailing, holdsControls: fold.isTabletop,
                        bottom: max(min(safe.bottom, 40) - 12, 12))
@@ -346,6 +369,47 @@ struct WatchScreen: View {
     /// 画面差不多和屏幕一样宽时，左右边跟画面对齐；画面窄就收在它里面
     private func barWidth(_ media: CGFloat, in stage: CGFloat) -> CGFloat {
         media > stage - 60 ? 460 : min(max(media - 24, 300), 460)
+    }
+
+    // MARK: 轮盘
+
+    /// 轮盘上的四颗：清晰度（点一下切下一档）、听抖音、保存、不感兴趣
+    private func wheelPetals(_ post: Post) -> [WheelPetal] {
+        let tools = PostTools(post: post, model: model, client: client, router: router)
+        let q = model.pool.clock.pendingQuality ?? model.pool.clock.quality
+        return [
+            // 清晰度松手后单独弹档位（见 wheelEnded），这里不直接动作
+            WheelPetal(icon: "sparkles.tv", title: "清晰度", value: q.title, run: {}),
+            WheelPetal(icon: "headphones", title: "听抖音") { isMain ? router.listen(router.stream) : router.listen(model) },
+            WheelPetal(icon: "square.and.arrow.down", title: "保存", run: tools.save),
+            WheelPetal(icon: "hand.thumbsdown", title: "不感兴趣", run: tools.dislike),
+        ]
+    }
+
+    private func wheelBegan(_ p: CGPoint, width: CGFloat, full: CGFloat) {
+        guard !isClean, !showsPanel, let post = model.current, !post.isGallery, post.live == nil else { return }
+        // 圆心收一收，让四颗都落在屏幕里
+        let edge = VideoWheel.radius + 70
+        wheelCenter = CGPoint(x: min(max(p.x, edge), width - edge), y: min(max(p.y, edge), full - edge))
+        wheelMain = nil
+    }
+
+    private func wheelMoved(_ p: CGPoint) {
+        guard let c = wheelCenter else { return }
+        wheelMain = VideoWheel.pick(center: c, finger: p)
+    }
+
+    private func wheelEnded() {
+        let center = wheelCenter, m = wheelMain
+        wheelCenter = nil; wheelMain = nil
+        guard let post = model.current, let m else { return }
+        // 清晰度：松手后弹档位条让你选；其余直接执行
+        if m == 0, !post.qualities.isEmpty {
+            withAnimation(.smooth(duration: 0.2)) { qualityAt = center?.y }
+            return
+        }
+        let petals = wheelPetals(post)
+        if petals.indices.contains(m) { petals[m].run() }
     }
 
     private func closePanel() {
