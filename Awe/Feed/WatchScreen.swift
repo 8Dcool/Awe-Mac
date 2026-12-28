@@ -63,6 +63,8 @@ struct WatchScreen: View {
             let side = fold.map { $0.isTabletop ? 0 : width - $0.first.maxX } ?? 0
             // 宽屏：胶囊原地长成面板，停在左边
             let docks = fold == nil && isWide && showsPanel
+            // 视频页顶部的频道栏：竖屏、没系统侧栏（Duo 外屏不显示，展开/直板机才有）、没折、主流、非沉浸状态
+            let showsChannels = isMain && fold == nil && rail == 0 && geo.size.height > geo.size.width && !isClean && !showsPanel && !writes
             let below = fold.map { $0.isTabletop ? full - $0.first.maxY : 0 } ?? (isWide ? 0 : sheetHeight)
             ZStack {
               ZStack {
@@ -79,7 +81,8 @@ struct WatchScreen: View {
                               onDoubleTap: like, onTap: tapped,
                               onSpread: { withAnimation(Self.shrink) { isClean = true; showsTools = false; readsAll = false } },
                               onZoom: { on in withAnimation(Self.shrink) { isZoomed = on } },
-                              onExitClean: { withAnimation(Self.shrink) { isClean = false; isZoomed = false } })
+                              onExitClean: { withAnimation(Self.shrink) { isClean = false; isZoomed = false } },
+                              topGap: showsChannels ? 50 : 0)
                 }
                 if !model.posts.isEmpty {
                     HeartLayer(hearts: hearts)
@@ -189,7 +192,30 @@ struct WatchScreen: View {
                           .transition(.opacity)
                   }
               }
-              if isMain {
+              // 顶部频道栏：有它就不用再飘频道名
+              if showsChannels {
+                  VStack(spacing: 0) {
+                      LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom)
+                          .frame(height: safe.top + 86)
+                      Spacer(minLength: 0)
+                  }
+                  .allowsHitTesting(false)
+                  HStack(spacing: 14) {
+                      StreamTabs()
+                      Spacer(minLength: 8)
+                      Button { router.open(.search) } label: {
+                          Image(systemName: "magnifyingglass").font(.title3.weight(.semibold)).frame(width: 40, height: 40).contentShape(.rect)
+                      }
+                      .buttonStyle(.plain)
+                      .accessibilityLabel("搜索")
+                  }
+                  .foregroundStyle(.white)
+                  .shadow(color: .black.opacity(0.4), radius: 4)
+                  .padding(.horizontal, 16)
+                  .frame(height: 44)
+                  .padding(.top, safe.top + 2)
+                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+              } else if isMain {
                   StreamFlash(stream: router.stream, isSwiping: isSwiping)
                       .position(x: (width - safe.trailing + safe.leading) / 2, y: press.barY)
               }

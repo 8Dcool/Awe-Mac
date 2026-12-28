@@ -27,6 +27,8 @@ struct FeedPager: UIViewControllerRepresentable {
     var onSpread: () -> Void = {}
     var onZoom: (Bool) -> Void = { _ in }
     var onExitClean: () -> Void = {}
+    /// 顶部频道栏占的高度，弹幕往下让开
+    var topGap: CGFloat = 0
 
     func makeUIViewController(context: Context) -> FeedPagerController { FeedPagerController(model: model, isFront: isFront, scene: scene) }
 
@@ -36,6 +38,7 @@ struct FeedPager: UIViewControllerRepresentable {
         vc.onSpread = onSpread
         vc.onZoom = onZoom
         vc.onExitClean = onExitClean
+        vc.topGap = topGap
         vc.canZoom = canZoom
         vc.isClean = isClean
         vc.follow(isFront: isFront, scene: scene)
@@ -67,6 +70,7 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
     var onSpread: (() -> Void)?
     var onZoom: ((Bool) -> Void)?
     var onExitClean: (() -> Void)?
+    var topGap: CGFloat = 0 { didSet { if topGap != oldValue { eachCell { $0.topGap = topGap } } } }
     var scrolls = true { didSet { if scrolls != oldValue { collection?.isScrollEnabled = scrolls && !isZooming } } }
     /// 正撑着，或者停在放大的样子，这时不翻页
     private var isZooming = false { didSet { collection?.isScrollEnabled = scrolls && !isZooming } }
@@ -167,6 +171,7 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
             cell.safe = self.safe
             cell.systemRight = self.systemRight
             cell.configure(post)
+            cell.topGap = self.topGap
             cell.onTap = { [weak self] at in
                 guard let self, self.onTap?(post, at) != true else { return }
                 self.model.pool.togglePause()
