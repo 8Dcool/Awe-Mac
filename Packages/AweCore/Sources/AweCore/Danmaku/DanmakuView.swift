@@ -108,10 +108,13 @@ public final class DanmakuView: UIView {
         lanes = min(wantLanes, max(Int((bounds.height * 0.6 - topInset) / Self.laneHeight), 0))
         var top = topInset
         if let edge {
-            // 空处和画面里各一半，单数时空处多一行；画面里放不下的挪回空处
-            let over = max(Int((edge - topInset) / Self.laneHeight), 0), inside = max(Int((bounds.height - edge) / 2 / Self.laneHeight), 0)
-            let under = min(wantLanes / 2, inside), above = min(wantLanes - under, over)
-            if above > 0 { lanes = above + min(wantLanes - above, inside); top = edge - CGFloat(above) * Self.laneHeight }
+            // 画面上方有黑边：弹幕默认都排在上方黑边里（从顶上往下），放不下才往画面里延
+            let over = max(Int((edge - topInset) / Self.laneHeight), 0)
+            if over > 0 {
+                top = topInset
+                let inside = max(Int((bounds.height * 0.6 - edge) / Self.laneHeight), 0)
+                lanes = min(wantLanes, over + inside)
+            }
         }
         // 用户上下挪：最多挪到半屏，别挪出画面
         if vertical != 0 {

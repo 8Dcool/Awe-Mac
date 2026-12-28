@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import AVFoundation
 import AweCore
 import SwiftUI
 
@@ -412,7 +413,7 @@ private extension View {
 
 private struct LiveCanvas: UIViewRepresentable {
     let layer: CALayer
-    func makeUIView(context: Context) -> Host { let v = Host(); v.hosted = layer; v.layer.addSublayer(layer); v.isUserInteractionEnabled = false; return v }
+    func makeUIView(context: Context) -> Host { let v = Host(); v.hosted = layer; (layer as? AVSampleBufferDisplayLayer)?.videoGravity = .resizeAspectFill; v.layer.addSublayer(layer); v.isUserInteractionEnabled = false; return v }
     func updateUIView(_ v: Host, context: Context) {}
 
     final class Host: UIView {
