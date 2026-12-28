@@ -195,12 +195,12 @@ struct WatchScreen: View {
               // 顶部：当前频道的胶囊（居左，划动在胶囊里反馈切换）+ 搜索
               if showsChannels {
                   HStack(spacing: 10) {
-                      StreamFlash(stream: router.stream, isSwiping: isSwiping, persistent: true)
+                      ChannelBar()
                       Spacer(minLength: 8)
                       Button { router.open(.search) } label: {
-                          Image(systemName: "magnifyingglass").font(.title3.weight(.semibold))
-                              .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4)
-                              .frame(width: 44, height: 44).contentShape(.rect)
+                          Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                              .frame(width: 40, height: 40).contentShape(.circle)
+                              .glassEffect(.regular.tint(.black.opacity(0.18)), in: .circle)
                       }
                       .buttonStyle(.plain)
                       .accessibilityLabel("搜索")

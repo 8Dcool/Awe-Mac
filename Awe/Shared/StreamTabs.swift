@@ -107,3 +107,45 @@ struct StreamFlash: View {
     /// 刚打开不闪，换了才闪
     @State private var started = false
 }
+
+/// 视频页顶部的频道胶囊：一次只露三个（当前居中），切到窗口外整窗跳位；当前那个下面有指示条。横划或点都能切
+struct ChannelBar: View {
+    @Environment(Router.self) private var router
+    @State private var picksCity = false
+
+    /// 露出来的三个：当前这个尽量居中，到头就贴边
+    private var window: [Stream] {
+        let all = StreamOrder.shared.shown
+        guard all.count > 3, let i = all.firstIndex(of: router.stream) else { return all }
+        let start = min(max(i - 1, 0), all.count - 3)
+        return Array(all[start ..< start + 3])
+    }
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ForEach(window, id: \.self) { s in
+                let on = router.stream == s
+                Button {
+                    if s == .nearby, on { picksCity = true } else { withAnimation(.smooth(duration: 0.3)) { router.stream = s } }
+                } label: {
+                    VStack(spacing: 3) {
+                        HStack(spacing: 3) {
+                            Text(s.title).font(.subheadline.weight(on ? .bold : .medium)).fixedSize()
+                            if s == .nearby, on, Locator.shared.city != nil { Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy)) }
+                        }
+                        .foregroundStyle(on ? .white : .white.opacity(0.55))
+                        Capsule().fill(.white).frame(width: 15, height: 2.5).opacity(on ? 1 : 0)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .background { if s == .nearby { Color.clear.sheet(isPresented: $picksCity) { CityPicker().preferredColorScheme(.dark) } } }
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 16).frame(height: 40)
+        .glassEffect(.regular.tint(.black.opacity(0.18)), in: .capsule)
+        .animation(.smooth(duration: 0.28), value: router.stream)
+        .sensoryFeedback(.selection, trigger: router.stream)
+    }
+}
