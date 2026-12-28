@@ -196,7 +196,7 @@ struct WatchScreen: View {
               // 顶部：当前频道的胶囊（居左，划动在胶囊里反馈切换）+ 搜索
               if showsChannels {
                   HStack(spacing: 10) {
-                      ChannelBar()
+                      ChannelBar(isSwiping: isSwiping)
                       Spacer(minLength: 8)
                       Button { router.open(.search) } label: {
                           Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)

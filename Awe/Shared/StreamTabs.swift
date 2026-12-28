@@ -108,12 +108,16 @@ struct StreamFlash: View {
     @State private var started = false
 }
 
-/// 视频页顶部的频道胶囊：一次只露三个（当前居中），切到窗口外整窗跳位；当前那个下面有指示条。横划或点都能切
+/// 视频页顶部的频道胶囊：平时只露当前一个；左右切换时展开成三个（当前居中）跟着转，停一秒收回。横划或点都能切
 struct ChannelBar: View {
     @Environment(Router.self) private var router
+    /// 正在横着划
+    let isSwiping: Bool
+    @State private var expanded = false
+    @State private var collapse: Task<Void, Never>?
     @State private var picksCity = false
 
-    /// 露出来的三个：当前这个尽量居中，到头就贴边
+    /// 展开时露出来的三个：当前这个尽量居中，到头就贴边
     private var window: [Stream] {
         let all = StreamOrder.shared.shown
         guard all.count > 3, let i = all.firstIndex(of: router.stream) else { return all }
@@ -123,7 +127,7 @@ struct ChannelBar: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            ForEach(window, id: \.self) { s in
+            ForEach(expanded ? window : [router.stream], id: \.self) { s in
                 let on = router.stream == s
                 Button {
                     if s == .nearby, on { picksCity = true } else { withAnimation(.smooth(duration: 0.3)) { router.stream = s } }
@@ -140,12 +144,30 @@ struct ChannelBar: View {
                 }
                 .buttonStyle(.plain)
                 .background { if s == .nearby { Color.clear.sheet(isPresented: $picksCity) { CityPicker().preferredColorScheme(.dark) } } }
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
             }
         }
         .padding(.horizontal, 16).frame(height: 40)
         .glassEffect(.regular.tint(.black.opacity(0.07)), in: .capsule)
+        .animation(.smooth(duration: 0.3), value: expanded)
         .animation(.smooth(duration: 0.28), value: router.stream)
         .sensoryFeedback(.selection, trigger: router.stream)
+        // 划动或切了频道就展开；停一秒收回一个
+        .onChange(of: isSwiping) { _, now in if now { show() } else { hideLater() } }
+        .onChange(of: router.stream) { show(); hideLater() }
+    }
+
+    private func show() {
+        collapse?.cancel()
+        if !expanded { withAnimation(.smooth(duration: 0.3)) { expanded = true } }
+    }
+
+    private func hideLater() {
+        collapse?.cancel()
+        collapse = Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, !isSwiping else { return }
+            withAnimation(.smooth(duration: 0.3)) { expanded = false }
+        }
     }
 }
