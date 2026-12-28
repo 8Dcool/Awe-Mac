@@ -48,6 +48,8 @@ struct WatchScreen: View {
     @State private var theater = false
     @State private var theaterBar = true
     @State private var theaterHideTask: Task<Void, Never>?
+    /// 第一次进来给一次手势提示
+    @AppStorage("guide.seen") private var guideSeen = false
     @Namespace private var glass
 
     /// 当前这条是横屏视频（宽大于高），才给全屏观看
@@ -296,6 +298,11 @@ struct WatchScreen: View {
             }
         }
         .background(Color(AmbientView.base))
+        .overlay {
+            if isMain, isFront, !guideSeen, !model.posts.isEmpty, !theater, !isClean {
+                GuideOverlay { guideSeen = true }.transition(.opacity)
+            }
+        }
         .immersive()
         .navigationBarBackButtonHidden()
         .navigationBarTitleDisplayMode(.inline)
