@@ -289,9 +289,9 @@ final class FeedCell: UICollectionViewCell {
 
     private func mediaRect(_ aspect: CGFloat, in stage: CGRect) -> CGRect {
         let size = Self.mediaSize(aspect: aspect, in: CGSize(width: stage.width + systemRight, height: stage.height), strip: systemRight, cropping: obstruction == 0)
-        // 上下有富余时放在玻璃条上方的那块里居中，玻璃条落在画面外面
-        let above = stage.height - (max(safe.bottom - 12, 12) + 54 + 12)
-        let mid = obstruction == 0 && size.height > stage.height * 0.7 && size.height <= above ? above / 2 : stage.midY
+        // 画面上下有留边时往上挪一点，不放正中间：上面留四成、下面留六成（给文案和玻璃条），和抖音一样
+        let roomy = stage.height - size.height
+        let mid = obstruction == 0 && roomy > 40 ? stage.minY + size.height / 2 + roomy * 0.4 : stage.midY
         // 比系统栏左边还宽的，按整块屏居中
         let midX = size.width > stage.width + 1 ? stage.midX + systemRight / 2 : stage.midX
         return CGRect(x: aside(midX - size.width / 2, size.width, in: stage), y: mid - size.height / 2, width: size.width, height: size.height)
