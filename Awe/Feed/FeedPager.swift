@@ -26,6 +26,7 @@ struct FeedPager: UIViewControllerRepresentable {
     var onTap: (Post, CGPoint) -> Bool
     var onSpread: () -> Void = {}
     var onZoom: (Bool) -> Void = { _ in }
+    var onExitClean: () -> Void = {}
 
     func makeUIViewController(context: Context) -> FeedPagerController { FeedPagerController(model: model, isFront: isFront, scene: scene) }
 
@@ -34,6 +35,7 @@ struct FeedPager: UIViewControllerRepresentable {
         vc.onTap = onTap
         vc.onSpread = onSpread
         vc.onZoom = onZoom
+        vc.onExitClean = onExitClean
         vc.canZoom = canZoom
         vc.isClean = isClean
         vc.follow(isFront: isFront, scene: scene)
@@ -64,6 +66,7 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
 
     var onSpread: (() -> Void)?
     var onZoom: ((Bool) -> Void)?
+    var onExitClean: (() -> Void)?
     var scrolls = true { didSet { if scrolls != oldValue { collection?.isScrollEnabled = scrolls && !isZooming } } }
     /// 正撑着，或者停在放大的样子，这时不翻页
     private var isZooming = false { didSet { collection?.isScrollEnabled = scrolls && !isZooming } }
@@ -173,6 +176,7 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
             cell.canZoom = self.canZoom
             cell.onSpread = { [weak self] in self?.isZooming = true; self?.onSpread?() }
             cell.onZoom = { [weak self] on in self?.isZooming = on; self?.onZoom?(on) }
+            cell.onExitClean = { [weak self] in self?.isZooming = false; self?.onExitClean?() }
             cell.video.onSwap = { [weak self] in self?.aimPiP() }
             cell.gallery.onTurn = { [weak self, weak cell] page in
                 guard let cell else { return }

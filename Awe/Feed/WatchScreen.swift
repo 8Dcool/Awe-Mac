@@ -78,7 +78,8 @@ struct WatchScreen: View {
                               isScrollEnabled: isWide || fold != nil || !showsPanel,
                               onDoubleTap: like, onTap: tapped,
                               onSpread: { withAnimation(Self.shrink) { isClean = true; showsTools = false; readsAll = false } },
-                              onZoom: { on in withAnimation(Self.shrink) { isZoomed = on } })
+                              onZoom: { on in withAnimation(Self.shrink) { isZoomed = on } },
+                              onExitClean: { withAnimation(Self.shrink) { isClean = false; isZoomed = false } })
                 }
                 if !model.posts.isEmpty {
                     HeartLayer(hearts: hearts)
