@@ -55,7 +55,8 @@ final class FeedModel: Hashable {
         #if DEBUG
         // 放一个本地测试视频：量声音用
         if let path = ProcessInfo.processInfo.environment["AWE_FILE"], !path.isEmpty {
-            return FeedModel(posts: [.file(URL(fileURLWithPath: path), duration: 60)], hasMore: false) { _ in ([], nil) }
+            let posts = path.split(separator: ",").map { Post.file(URL(fileURLWithPath: String($0)), duration: 60) }
+            return FeedModel(posts: posts, hasMore: false) { _ in ([], nil) }
         }
         // 调试图文用：多拉几批，只留图文
         if let kind = ProcessInfo.processInfo.environment["AWE_GALLERY"], !kind.isEmpty {
@@ -92,7 +93,7 @@ final class FeedModel: Hashable {
                 last = try await client.recommended()
                 let fresh = last.filter { !Seen.contains($0) }
                 #if DEBUG
-                print("DDREC \(last.count) 条，没看过 \(fresh.count)：" + last.map { String($0.id.suffix(6)) }.joined(separator: " "))
+                print("DDREC \(last.count) 条，没看过 \(fresh.count)：" + last.map { "\($0.id.suffix(6))/\(Int($0.duration))s" }.joined(separator: " "))
                 #endif
                 if !fresh.isEmpty { return (fresh, "more") }
             }

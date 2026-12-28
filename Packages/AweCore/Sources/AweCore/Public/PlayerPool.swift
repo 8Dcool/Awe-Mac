@@ -53,8 +53,10 @@ public final class PlayerPool {
 
     public let clock = PlaybackClock()
     @ObservationIgnored public private(set) var currentID: String?
-    /// 播完一遍时调用。返回 true 表示外面已经处理（比如自动翻下一条），否则循环播放
+    /// 播完一遍时调用。返回 true 表示外面已经处理（听抖音在用），否则往下走
     @ObservationIgnored public var onFinish: (() -> Bool)?
+    /// 看视频时播完一遍：开了自动播放就翻下一条，返回 true 表示翻了，否则循环播放
+    @ObservationIgnored public var onReachEnd: (() -> Bool)?
     /// 用户暂停或继续了，画面上的播放标记跟着变
     @ObservationIgnored public var onPause: ((Bool) -> Void)?
     public var rate: Float = 1 { didSet { if rate != oldValue { rateChanged() } } }
@@ -304,6 +306,7 @@ public final class PlayerPool {
     private func finished(_ s: Slot) {
         if onFinish?() == true { return }
         if s.leads { s.sound?.lead(at: 0, rate: effectiveRate); return }
+        if onReachEnd?() == true { return }
         s.player.seek(to: .zero)
         s.player.rate = effectiveRate
     }

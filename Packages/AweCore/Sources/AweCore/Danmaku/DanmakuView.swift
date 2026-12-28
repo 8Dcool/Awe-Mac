@@ -104,13 +104,14 @@ public final class DanmakuView: UIView {
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        // 只占画面上面三分之一；横屏视频的画面矮，至少给两行
-        let room = max(bounds.height / 3, min(bounds.height * 0.6, Self.laneHeight * 2 + topInset)) - topInset
-        lanes = min(wantLanes, max(Int(room / Self.laneHeight), 0))
+        // 设了几行就几行，只是最多占到六成高
+        lanes = min(wantLanes, max(Int((bounds.height * 0.6 - topInset) / Self.laneHeight), 0))
         var top = topInset
         if let edge {
-            let half = min(wantLanes / 2, Int((edge - topInset) / Self.laneHeight), Int((bounds.height - edge) / 2 / Self.laneHeight))
-            if half > 0 { lanes = half * 2; top = edge - CGFloat(half) * Self.laneHeight }
+            // 空处和画面里各一半，单数时空处多一行；画面里放不下的挪回空处
+            let over = max(Int((edge - topInset) / Self.laneHeight), 0), inside = max(Int((bounds.height - edge) / 2 / Self.laneHeight), 0)
+            let under = min(wantLanes / 2, inside), above = min(wantLanes - under, over)
+            if above > 0 { lanes = above + min(wantLanes - above, inside); top = edge - CGFloat(above) * Self.laneHeight }
         }
         // 用户上下挪：最多挪到半屏，别挪出画面
         if vertical != 0 {

@@ -187,6 +187,8 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
             self.cells.object(forKey: id as NSString)?.setPaused(on)
         }
         model.onStep = { [weak self] by in self?.step(by) }
+        // 开了自动播放：一条放完翻下一条；没开就循环当前这条
+        model.pool.onReachEnd = { [weak self] in self?.advanceOnEnd() ?? false }
         apply(reset: true)
     }
 
@@ -228,6 +230,15 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
         guard model.posts.indices.contains(i), !collection.isDragging, !collection.isDecelerating else { return }
         stepping = true
         collection.setContentOffset(CGPoint(x: 0, y: CGFloat(i) * laidOut.height), animated: true)
+    }
+
+    /// 当前这条放完了。开了自动播放、正看着、不在清屏/小窗里，就翻下一条；否则返回 false 让它循环
+    private func advanceOnEnd() -> Bool {
+        guard AutoPlay.on, isActive, isFront, scene == .active, !isClean else { return false }
+        let next = model.index + 1
+        guard model.posts.indices.contains(next) else { if model.hasMore { Task { await model.loadMore() } }; return false }
+        step(1)
+        return true
     }
 
     func setSafe(_ s: UIEdgeInsets, systemRight r: CGFloat, obstruction o: CGFloat, dock d: CGFloat, closesOnTap closes: Bool) {
@@ -301,5 +312,13 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
         if post.isGallery { model.pool.attach(cell.gallery, to: post.id); return }
         model.pool.attach(cell.video, to: post.id)
         model.pool.attach(cell.danmaku, to: post.id)
+    }
+}
+
+/// 自动播放下一个：设置里的开关，看视频时一条放完翻下一条
+enum AutoPlay {
+    static var on: Bool {
+        get { UserDefaults.standard.bool(forKey: "play.autonext") }
+        set { UserDefaults.standard.set(newValue, forKey: "play.autonext") }
     }
 }

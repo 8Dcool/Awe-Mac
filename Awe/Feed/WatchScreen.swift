@@ -52,6 +52,8 @@ struct WatchScreen: View {
             // 展开的 Duo 和 iPad 够宽，面板停在视频旁边；窄屏从底下长上来
             let isWide = geo.size.width >= 744 || (geo.size.width >= 640 && geo.size.width > geo.size.height)
             let fold = geo.fold, width = geo.size.width + safe.leading + safe.trailing
+            // 只有右边多出来的才是 Duo 的竖排系统栏，画面要让开；直板机横过来两边一样宽，画面照整块屏居中
+            let rail = safe.trailing > safe.leading + 1 ? safe.trailing : 0
             // 半折时面板一直在：立着用在下半屏，当书拿在右半边
             let side = fold.map { $0.isTabletop ? 0 : width - $0.first.maxX } ?? 0
             // 宽屏：胶囊原地长成面板，停在左边
@@ -64,9 +66,9 @@ struct WatchScreen: View {
                 pages { m, isCurrent in
                     FeedPager(model: m, isFront: isCurrent && isFront, scene: scenePhase, isClean: isClean && isCurrent, canZoom: fold == nil && !showsPanel && !writes,
                               // 键盘也算在 safe.bottom 里，画面不跟着它动
-                              safe: UIEdgeInsets(top: safe.top, left: safe.leading, bottom: min(safe.bottom, 40), right: fold == nil || side == 0 ? safe.trailing : side),
+                              safe: UIEdgeInsets(top: safe.top, left: safe.leading, bottom: min(safe.bottom, 40), right: fold == nil || side == 0 ? rail : side),
                               // 面板直接盖在画面上，画面不动。只有半折时才分成两半，各占一边
-                              systemRight: fold == nil || side == 0 ? safe.trailing : 0, obstruction: fold == nil ? 0 : below,
+                              systemRight: fold == nil || side == 0 ? rail : 0, obstruction: fold == nil ? 0 : below,
                               dock: docks ? safe.leading + 12 + Self.sideWidth + 12 : 0, closesOnTap: showsTools || fold == nil && showsPanel,
                               isScrollEnabled: isWide || fold != nil || !showsPanel,
                               onDoubleTap: like, onTap: tapped,
@@ -79,7 +81,7 @@ struct WatchScreen: View {
                 if isMain, router.stream == .nearby, Locator.shared.city == nil { CityMissing() } else { FeedPlaceholder(model: model) }
                 if fold == nil, let post = model.current {
                     let box = CGSize(width: width, height: full)
-                    let media = FeedCell.mediaSize(post, in: box, strip: safe.trailing).width
+                    let media = FeedCell.mediaSize(post, in: box, strip: rail).width
                     // 画面铺到系统栏底下时，玻璃条也跟着放宽；那一栏只占上半截
                     let strip = media > box.width - safe.trailing + 1 ? 0 : safe.trailing
                     VStack(spacing: 12) {
