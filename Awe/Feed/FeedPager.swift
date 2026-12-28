@@ -234,10 +234,21 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
 
     /// 当前这条放完了。开了自动播放、正看着、不在清屏/小窗里，就翻下一条；否则返回 false 让它循环
     private func advanceOnEnd() -> Bool {
+        // 小窗里默认续播：划不了，只能自动往下
+        if pip.isOpen { return advanceInPiP() }
         guard AutoPlay.on, isActive, isFront, scene == .active, !isClean else { return false }
         let next = model.index + 1
         guard model.posts.indices.contains(next) else { if model.hasMore { Task { await model.loadMore() } }; return false }
         step(1)
+        return true
+    }
+
+    /// 小窗里当前这条放完：找下一条能播的视频（跳过图集、直播），在同一个播放器里换上
+    private func advanceInPiP() -> Bool {
+        var i = model.index + 1
+        while model.posts.indices.contains(i), model.posts[i].isGallery || model.posts[i].live != nil { i += 1 }
+        guard model.posts.indices.contains(i) else { if model.hasMore { Task { await model.loadMore() } }; return false }
+        model.advancePiP(to: i)
         return true
     }
 
@@ -315,7 +326,7 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
     }
 }
 
-/// 自动播放下一个：设置里的开关，看视频时一条放完翻下一条
+/// 自动连播：设置里的开关，看视频时一条放完翻下一条
 enum AutoPlay {
     static var on: Bool {
         get { UserDefaults.standard.bool(forKey: "play.autonext") }

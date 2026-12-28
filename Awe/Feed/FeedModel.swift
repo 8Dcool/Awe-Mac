@@ -191,6 +191,20 @@ final class FeedModel: Hashable {
         AweClient.shared.reportWatching(posts[i], previousSeen: !forward)
     }
 
+    /// 小窗里自动翻到第 i 条：换当前条、记看过、上报，但不滚动列表（列表在后台，回来时再对齐）
+    func advancePiP(to i: Int) {
+        guard posts.indices.contains(i) else { return }
+        index = i
+        pool.pipAdvance(to: posts[i])
+        Seen.add(posts[i])
+        AweClient.shared.reportWatching(posts[i], previousSeen: false)
+        // 再往后备一条能播的视频，下次翻就绪
+        var j = i + 1
+        while posts.indices.contains(j), posts[j].isGallery || posts[j].live != nil { j += 1 }
+        pool.prepare(near: posts.indices.contains(j) ? [posts[j]] : [])
+        if posts.count - i <= 5, hasMore { Task { await loadMore() } }
+    }
+
     /// 停稳了：备好前后两条，快到底了就接着拉
     func settled(near: [Int]? = nil) {
         guard current != nil else { return }
