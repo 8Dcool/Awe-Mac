@@ -47,6 +47,9 @@ final class Orientation {
 /// 只为了把 supportedInterfaceOrientations 交给 Orientation
 final class AweAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        MainActor.assumeIsolated { Orientation.shared.mask }
+        MainActor.assumeIsolated {
+            // 只在直板/折叠 iPhone 上管方向；iPad 等保持系统默认，不被锁竖屏
+            UIDevice.current.userInterfaceIdiom == .phone ? Orientation.shared.mask : .all
+        }
     }
 }

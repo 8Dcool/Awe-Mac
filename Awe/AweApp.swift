@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct AweApp: App {
+    @UIApplicationDelegateAdaptor(AweAppDelegate.self) private var appDelegate
     @State private var client = AweClient.shared
     @State private var router = Router()
 
