@@ -200,7 +200,7 @@ struct WatchScreen: View {
                       Button { router.open(.search) } label: {
                           Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
                               .frame(width: 40, height: 40).contentShape(.circle)
-                              .glassEffect(.regular.tint(.black.opacity(0.18)), in: .circle)
+                              .glassEffect(.regular.tint(.black.opacity(0.07)), in: .circle)
                       }
                       .buttonStyle(.plain)
                       .accessibilityLabel("搜索")

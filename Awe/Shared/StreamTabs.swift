@@ -144,7 +144,7 @@ struct ChannelBar: View {
             }
         }
         .padding(.horizontal, 16).frame(height: 40)
-        .glassEffect(.regular.tint(.black.opacity(0.18)), in: .capsule)
+        .glassEffect(.regular.tint(.black.opacity(0.07)), in: .capsule)
         .animation(.smooth(duration: 0.28), value: router.stream)
         .sensoryFeedback(.selection, trigger: router.stream)
     }
