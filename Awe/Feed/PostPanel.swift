@@ -97,6 +97,15 @@ final class CommentsModel {
     }
 }
 
+#if targetEnvironment(macCatalyst)
+struct CommentPlaybackBlock: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+#endif
+
 /// 玻璃条打开之后的样子：完整文案、几个动作，往下就是评论。
 /// 窄屏上是系统半屏面板，展开的 Duo 上停在视频旁边，内容是同一份
 struct PostPanel: View {
@@ -111,9 +120,6 @@ struct PostPanel: View {
     @Environment(Router.self) private var router
     @State private var model: CommentsModel
     @State private var draft = Draft()
-    #if targetEnvironment(macCatalyst)
-    @FocusState private var panelFocused: Bool
-    #endif
     @State private var target: (thread: Comment, reply: Comment?)?
     @State private var isSending = false
     @State private var picture: Comment.Picture?
@@ -149,22 +155,12 @@ struct PostPanel: View {
         .contentMargins(.top, 28, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .all)
-        #if targetEnvironment(macCatalyst)
-        .focusable()
-        .focusEffectDisabled()
-        .focused($panelFocused)
-        .onKeyPress("x", phases: .all) { press in
-            guard !draft.isFocused, !router.showsLogin, picture == nil,
-                  press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
-            if press.phase == .up { close() }
-            return .handled
-        }
-        .onAppear { panelFocused = true }
-        .onChange(of: draft.isFocused) { _, editing in
-            if !editing && !router.showsLogin { panelFocused = true }
-        }
-        #endif
         .safeAreaBar(edge: .bottom) { composer }
+        #if targetEnvironment(macCatalyst)
+        // 浏览时由播放页统一接收按键，编辑或预览时避免切走当前作品。
+        .preference(key: CommentPlaybackBlock.self, value: draft.isFocused || !draft.text.isEmpty ||
+                    attachment != nil || isSending || picture != nil)
+        #endif
         // Duo 外屏右侧的系统栏只在上半截，面板里不用给它让位；底下也一直铺到面板边上
         .ignoresSafeArea(.container, edges: isDocked ? [] : [.horizontal, .bottom])
         .onGeometryChange(for: CGFloat.self) { !isDocked && $0.frame(in: .global).minY < 120 ? $0.safeAreaInsets.trailing : 0 } action: { new in

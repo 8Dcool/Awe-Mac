@@ -15,6 +15,7 @@ struct WatchScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var hearts = Hearts()
     @State private var showsPanel = false
+    @State private var commentBlocksPlayback = false
     @State private var sheetHeight: CGFloat = 0
     @State private var isClosing = false
     @State private var scrub: Double?
@@ -75,7 +76,7 @@ struct WatchScreen: View {
                               systemRight: fold == nil || side == 0 ? safe.trailing : 0, obstruction: fold == nil ? 0 : below,
                               dock: docks ? safe.leading + 12 + Self.sideWidth + 12 : 0, closesOnTap: showsTools || fold == nil && showsPanel,
                               isScrollEnabled: isWide || fold != nil || !showsPanel,
-                              autoPlayNext: autoPlayNext && !showsPanel && !isToolsUp && !writes && !readsAll && !isZoomed && scrub == nil && !router.showsLogin,
+                              autoPlayNext: autoPlayNext && !commentBlocksPlayback && !isToolsUp && !writes && !readsAll && !isZoomed && scrub == nil && !router.showsLogin,
                               onDoubleTap: like, onTap: tapped,
                               onSpread: { withAnimation(Self.shrink) { isClean = true; showsTools = false; readsAll = false } },
                               onZoom: { on in withAnimation(Self.shrink) { isZoomed = on } })
@@ -231,6 +232,7 @@ struct WatchScreen: View {
         }
         .background(Color(AmbientView.base))
         #if targetEnvironment(macCatalyst)
+        .onPreferenceChange(CommentPlaybackBlock.self) { commentBlocksPlayback = $0 }
         .modifier(PlaybackKeys(model: model, enabled: acceptsShortcuts, openComments: postActions?.comments))
         .focusedSceneValue(\.playingFeed, acceptsShortcuts ? model : nil)
         .focusedSceneValue(\.postActions, postActions)
@@ -401,7 +403,7 @@ struct WatchScreen: View {
     }
 
     private var acceptsShortcuts: Bool {
-        isFront && !writes && !showsPanel && !router.showsLogin && !isZoomed
+        isFront && !writes && !commentBlocksPlayback && !router.showsLogin && !isZoomed
     }
 
     private var postActions: PostActions? {
@@ -409,8 +411,12 @@ struct WatchScreen: View {
         return PostActions(like: {
             _ = Reactions.of(post).pokeLike(post, client: client, router: router)
         }, comments: {
-            isClean = false
-            opened(post)
+            if showsPanel {
+                withAnimation(.smooth(duration: 0.4)) { showsPanel = false }
+            } else {
+                isClean = false
+                opened(post)
+            }
         })
     }
     #endif

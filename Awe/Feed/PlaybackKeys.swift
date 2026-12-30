@@ -16,13 +16,13 @@ struct PlaybackKeys: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .focusable(enabled)
+            .focusable()
             .focusEffectDisabled()
             .focused($focused)
             .onKeyPress(keys: ["w", "s", "a", "d", "x", "h", .leftArrow, .rightArrow], phases: .all, action: handle)
             .onChange(of: enabled && phase == .active, initial: true) { _, active in
-                focused = active
-                if !active { reset() }
+                // 输入框已经接管焦点时，不要再清空整个播放页的焦点。
+                if active { focused = true } else { reset() }
             }
             .onChange(of: focused) { _, active in if !active { reset() } }
             .onChange(of: model.current?.id) { reset() }
@@ -31,11 +31,12 @@ struct PlaybackKeys: ViewModifier {
     }
 
     private func handle(_ press: KeyPress) -> KeyPress.Result {
+        guard enabled else { return .ignored }
         let key = press.key
         let modified = !press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty
         // 松开后再改变窗口或键盘焦点，忽略系统长按连发。
         if key == "h" || key == "x" {
-            guard enabled, !modified else { pendingToggle = nil; return .ignored }
+            guard !modified else { pendingToggle = nil; return .ignored }
             if press.phase == .down { pendingToggle = key }
             if press.phase == .up, pendingToggle == key {
                 pendingToggle = nil
@@ -51,7 +52,7 @@ struct PlaybackKeys: ViewModifier {
             }
             return .handled
         }
-        guard enabled, !modified else { return .ignored }
+        guard !modified else { return .ignored }
         guard press.phase == .down else { return .handled }
         if key == "w" || key == "s" {
             reset()
