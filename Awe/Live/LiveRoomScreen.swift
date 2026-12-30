@@ -120,7 +120,13 @@ private struct LivePage: View {
         var media = CGRect(x: stage.midX - size.width / 2, y: stage.midY - size.height / 2, width: size.width, height: size.height)
         // 状态栏收起来以后，内屏四边都能用；外屏右上角有摄像头孔，只有顶上那行要让。横着拿的普通 iPhone 两边照让
         let isRoomy = min(box.width, box.height) > 600, isUpright = box.height > box.width
-        let left = isRoomy ? 12 : max(safe.leading, 12), top = isRoomy ? 14 : max(safe.top, 14)
+        let left = isRoomy ? 12 : max(safe.leading, 12)
+        #if targetEnvironment(macCatalyst)
+        // 大窗口也要避开可拖动的标题栏，直播画面仍然铺满。
+        let top = safe.top + 14
+        #else
+        let top = isRoomy ? 14 : max(safe.top, 14)
+        #endif
         let right = isRoomy || isUpright ? 12 : max(safe.trailing, 12)
         let foot = safe.bottom > 60 ? safe.bottom + 8 : max(safe.bottom - 12, 12)
         let bar = CGRect(x: left, y: top, width: box.width - left - (isRoomy ? 12 : max(safe.trailing, 12)), height: 44)
@@ -169,11 +175,11 @@ private struct LivePage: View {
             HeartLayer(hearts: hearts)
             if !isClear {
                 Group {
-                    header.frame(width: p.top.width, height: p.top.height).offset(x: p.top.minX, y: p.top.minY)
                     talk(p).frame(width: p.talk.width, height: p.talk.height, alignment: .bottomLeading).offset(x: p.talk.minX, y: p.talk.minY)
                     if p.splitsActions {
                         actions.frame(width: p.edge, height: p.talk.maxY, alignment: .bottomTrailing).allowsHitTesting(!writes).opacity(writes ? 0 : 1)
                     }
+                    header.frame(width: p.top.width, height: p.top.height).offset(x: p.top.minX, y: p.top.minY)
                 }
                 .transition(.opacity)
             }
@@ -254,10 +260,15 @@ private struct LivePage: View {
             host
             Spacer(minLength: 0)
             audience(faces)
-            Button("关闭", systemImage: "xmark") { router.back() }
-                .labelStyle(.iconOnly).font(.system(size: 15, weight: .semibold)).buttonStyle(.plain)
-                .frame(width: 44, height: 44).contentShape(.circle)
-                .glassEffect(.regular, in: .circle)
+            Button { router.back() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭直播间")
+            .glassEffect(.regular, in: .circle)
         }
         .foregroundStyle(.white)
     }
