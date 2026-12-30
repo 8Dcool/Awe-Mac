@@ -111,6 +111,9 @@ struct PostPanel: View {
     @Environment(Router.self) private var router
     @State private var model: CommentsModel
     @State private var draft = Draft()
+    #if targetEnvironment(macCatalyst)
+    @FocusState private var panelFocused: Bool
+    #endif
     @State private var target: (thread: Comment, reply: Comment?)?
     @State private var isSending = false
     @State private var picture: Comment.Picture?
@@ -146,6 +149,21 @@ struct PostPanel: View {
         .contentMargins(.top, 28, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .all)
+        #if targetEnvironment(macCatalyst)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($panelFocused)
+        .onKeyPress("x", phases: .all) { press in
+            guard !draft.isFocused, !router.showsLogin, picture == nil,
+                  press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
+            if press.phase == .up { close() }
+            return .handled
+        }
+        .onAppear { panelFocused = true }
+        .onChange(of: draft.isFocused) { _, editing in
+            if !editing && !router.showsLogin { panelFocused = true }
+        }
+        #endif
         .safeAreaBar(edge: .bottom) { composer }
         // Duo 外屏右侧的系统栏只在上半截，面板里不用给它让位；底下也一直铺到面板边上
         .ignoresSafeArea(.container, edges: isDocked ? [] : [.horizontal, .bottom])
@@ -157,7 +175,7 @@ struct PostPanel: View {
             if model.post.id != post.id { model = CommentsModel(post); target = nil; draft.clear(); attachment = nil }
             await model.loadMore()
         }
-        .fullScreenCover(item: $picture) { PictureViewer(url: $0.full ?? $0.thumb) }
+        .fullScreenCover(item: $picture) { PictureViewer(url: $0.full ?? $0.thumb, tapToClose: true) }
         .hostsLogin()
     }
 
@@ -243,6 +261,7 @@ struct PostPanel: View {
                                     .clipShape(.rect(cornerRadius: 10))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("查看评论图片")
                         }
                     }
                     .padding(.top, 2)
@@ -453,15 +472,31 @@ struct PictureViewer: View {
     let url: URL?
     var key = ""
     var data: Data?
+    var tapToClose = false
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     var body: some View {
         NavigationStack {
-            Group { if let image { Image(uiImage: image).resizable().scaledToFit() } else { ProgressView() } }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black)
-                .ignoresSafeArea()
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } } }
+            Group {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
+            .overlay {
+                if tapToClose {
+                    Button { dismiss() } label: {
+                        Color.clear.contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭图片预览")
+                }
+            }
+            .ignoresSafeArea()
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } } }
         }
         .environment(\.colorScheme, .dark)
         .task {

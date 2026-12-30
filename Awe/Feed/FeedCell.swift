@@ -2,6 +2,9 @@
 import AweCore
 import CoreImage
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import AVFoundation
+#endif
 
 /// 一页：只有画面（或图集）和它后面那层颜色
 final class FeedCell: UICollectionViewCell {
@@ -17,6 +20,34 @@ final class FeedCell: UICollectionViewCell {
     let gallery = GalleryView()
     private let pauseMark = UIImageView(image: UIImage(systemName: "play.fill"))
     private(set) var post: Post?
+
+    #if targetEnvironment(macCatalyst)
+    private let videoStats = UILabel()
+    private var nextStatsUpdate: CFTimeInterval = 0
+    private var lastPlaying: Bool?
+
+    // 复用当前视频的时间回调，预加载、暂停和离屏时不用独立定时器。
+    func updateVideoStats(force: Bool = false) {
+        // 从正在显示的轨道读取，避免把请求的清晰度或屏幕刷新率当成视频参数。
+        guard window != nil, !isClean, !video.isHidden, let layer = video.current, layer.isReadyForDisplay,
+              let player = layer.player, let item = player.currentItem,
+              item.presentationSize.width > 0, item.presentationSize.height > 0 else {
+            videoStats.isHidden = true
+            return
+        }
+        let playing = player.timeControlStatus == .playing
+        let now = CACurrentMediaTime()
+        if !force, !videoStats.isHidden, lastPlaying == playing, now < nextStatsUpdate { return }
+        lastPlaying = playing
+        nextStatsUpdate = now + 0.45
+        let size = item.presentationSize
+        let fps = playing ? (item.tracks.map(\.currentVideoFrameRate).max() ?? 0) : 0
+        let text = String(format: "%.0f × %.0f  ·  %.1f FPS", size.width, size.height, fps)
+        if videoStats.isHidden { AweClient.log("DDVIDEO \(text) frame=\(videoStats.frame)") }
+        videoStats.isHidden = false
+        if videoStats.text != text { videoStats.text = text }
+    }
+    #endif
 
     /// 底部被评论面板占掉的高度
     var obstruction: CGFloat = 0 { didSet { if obstruction != oldValue { setNeedsLayout() } } }
@@ -47,6 +78,17 @@ final class FeedCell: UICollectionViewCell {
         card.addSubview(canvas)
         [card, gallery].forEach(zoomer.addSubview)
         [ambient, zoomer, danmaku, pauseMark].forEach(contentView.addSubview)
+        #if targetEnvironment(macCatalyst)
+        videoStats.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        videoStats.textColor = .white
+        videoStats.textAlignment = .center
+        videoStats.backgroundColor = .black.withAlphaComponent(0.58)
+        videoStats.layer.cornerRadius = 8
+        videoStats.clipsToBounds = true
+        videoStats.adjustsFontSizeToFitWidth = true
+        videoStats.isHidden = true
+        contentView.addSubview(videoStats)
+        #endif
         video.isUserInteractionEnabled = false
         pauseMark.tintColor = .white.withAlphaComponent(0.85)
         pauseMark.preferredSymbolConfiguration = .init(pointSize: 54, weight: .semibold)
@@ -70,6 +112,9 @@ final class FeedCell: UICollectionViewCell {
     func configure(_ p: Post) {
         guard post?.id != p.id else { return }
         post = p
+        #if targetEnvironment(macCatalyst)
+        videoStats.isHidden = true
+        #endif
         unzoom(animated: false)
         video.show(nil)
         cover.load(p.isGallery ? nil : p.live?.cover ?? p.cover, pixels: 1280)
@@ -105,6 +150,11 @@ final class FeedCell: UICollectionViewCell {
         zoomer.bounds = bounds
         zoomer.center = CGPoint(x: bounds.midX, y: bounds.midY)
         let stage = stageRect
+        #if targetEnvironment(macCatalyst)
+        let left = max(dock, safe.left) + 14
+        videoStats.frame = CGRect(x: left, y: max(stage.minY, safe.top) + 12,
+                                  width: min(196, max(0, stage.maxX - left - 14)), height: 28)
+        #endif
         if post?.isGallery == true {
             gallery.frame = CGRect(x: 0, y: stage.minY, width: stage.width + systemRight, height: stage.height)
             gallery.place = { [weak self] aspect in
@@ -146,6 +196,9 @@ final class FeedCell: UICollectionViewCell {
     var isClean = false {
         didSet {
             guard isClean != oldValue else { return }
+            #if targetEnvironment(macCatalyst)
+            updateVideoStats(force: true)
+            #endif
             UIView.animate(withDuration: 0.2) { self.danmaku.alpha = self.isClean || self.card.frame.width < 240 ? 0 : 1 }
             if !isClean { unzoom() }
         }

@@ -4,6 +4,7 @@ import SwiftUI
 
 /// 看视频。画面上只有底下一条玻璃，其余都在它里面
 struct WatchScreen: View {
+    @AppStorage("autoPlayNextVideo") private var autoPlayNext = false
     let model: FeedModel
     var isFront = true
     /// 四条主要的流：左右划着换
@@ -56,7 +57,12 @@ struct WatchScreen: View {
             let side = fold.map { $0.isTabletop ? 0 : width - $0.first.maxX } ?? 0
             // 宽屏：胶囊原地长成面板，停在左边
             let docks = fold == nil && isWide && showsPanel
-            let below = fold.map { $0.isTabletop ? full - $0.first.maxY : 0 } ?? (isWide ? 0 : sheetHeight)
+            #if targetEnvironment(macCatalyst)
+            let panelHeight = !isWide && fold == nil && showsPanel ? full * Self.panelFraction : 0
+            #else
+            let panelHeight = sheetHeight
+            #endif
+            let below = fold.map { $0.isTabletop ? full - $0.first.maxY : 0 } ?? (isWide ? 0 : panelHeight)
             ZStack {
               ZStack {
                 // 还没有作品时点空白处也能收起工具条，有了就由画面自己处理
@@ -69,6 +75,7 @@ struct WatchScreen: View {
                               systemRight: fold == nil || side == 0 ? safe.trailing : 0, obstruction: fold == nil ? 0 : below,
                               dock: docks ? safe.leading + 12 + Self.sideWidth + 12 : 0, closesOnTap: showsTools || fold == nil && showsPanel,
                               isScrollEnabled: isWide || fold != nil || !showsPanel,
+                              autoPlayNext: autoPlayNext && !showsPanel && !isToolsUp && !writes && !readsAll && !isZoomed && scrub == nil && !router.showsLogin,
                               onDoubleTap: like, onTap: tapped,
                               onSpread: { withAnimation(Self.shrink) { isClean = true; showsTools = false; readsAll = false } },
                               onZoom: { on in withAnimation(Self.shrink) { isZoomed = on } })
@@ -103,8 +110,10 @@ struct WatchScreen: View {
                         } else {
                             GlassBar(post: post, model: model, clean: clean, locksSpeed: locksSpeed, scrub: $scrub, burst: { hearts.pop(at: $0, size: 40) }) {
                                 opened(post)
+                                #if !targetEnvironment(macCatalyst)
                                 // 面板还没长出来，玻璃条就先淡掉
                                 if post.live == nil { sheetHeight = full * Self.panelFraction }
+                                #endif
                             }
                             .frame(width: clean?.width(post)).frame(maxWidth: .infinity)
                             .matchedTransitionSource(id: "panel", in: glass)
@@ -123,8 +132,8 @@ struct WatchScreen: View {
                         // 宽屏放左下角，中间留给视频自带的字幕
                         // 下限写 0，尺寸就只跟屏幕走。不然展开的面板比安全区高，整层会被它撑住，画面铺不到屏幕底
                         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: isWide ? .bottomLeading : .bottom)
-                        .opacity(sheetHeight > 40 || isSwiping ? 0 : 1)
-                        .animation(.smooth(duration: 0.2), value: sheetHeight > 40 || isSwiping)
+                        .opacity(panelHeight > 40 || isSwiping ? 0 : 1)
+                        .animation(.smooth(duration: 0.2), value: panelHeight > 40 || isSwiping)
                 }
                 // 玻璃条被面板盖住，或者在半折的另一半时，图集的进度留在图下面
                 if fold != nil || below > 40 || docks, model.current?.isGallery == true {
@@ -172,7 +181,7 @@ struct WatchScreen: View {
                   let isBeside = (width - 460) / 2 > CornerButtons.size.width + 24
                   let bottom = fold.map { $0.first.maxY - 20 } ?? full - Self.barBottom(safe) - (isBeside ? 0 : 54 + 12)
                   CornerButtons(press: press, isOpen: isToolsUp, title: isMain ? "消息" : "返回", symbol: isMain ? "bubble" : "chevron.backward",
-                                badge: isMain ? router.allUnread : 0, isShown: sheetHeight <= 40 && !writes && scrub == nil) { isMain ? router.open(.messages) : router.back() }
+                                badge: isMain ? router.allUnread : 0, isShown: panelHeight <= 40 && !writes && scrub == nil) { isMain ? router.open(.messages) : router.back() }
                       .position(x: width - (isBeside ? 20 : 12) - CornerButtons.size.width / 2, y: bottom - CornerButtons.size.height / 2)
               }
               WatchTools(model: model, isMain: isMain, press: press, namesOnRight: press.center.x < width / 2,
@@ -182,6 +191,12 @@ struct WatchScreen: View {
                   if up, !isWide { showsPanel = false }
               }
               .position(press.center)
+              #if targetEnvironment(macCatalyst)
+              // Catalyst 的系统弹窗会拦截背景点击。将评论放在同一窗口底部。
+              if panelHeight > 0, let post = model.current {
+                  compactComments(post, height: panelHeight)
+              }
+              #endif
             }
             // 转屏、折叠以后按钮换了地方
             .onChange(of: geo.frame(in: .global)) { showsTools = false }
@@ -190,9 +205,12 @@ struct WatchScreen: View {
             .ignoresSafeArea()
             // 图文笔记：宽屏上一打开正文和评论就在旁边
             .onAppear { if model.opensDetail, isWide, fold == nil { showsPanel = true } }
+            #if !targetEnvironment(macCatalyst)
             .sheet(isPresented: Binding(get: { showsPanel && !isWide && fold == nil }, set: { if !$0 { showsPanel = false } })) {
                 if let post = model.current {
                     PostPanel(post: post, model: model) { showsPanel = false }
+                        .environment(client)
+                        .environment(router)
                         // 面板上沿的位置：图集的进度条贴着它
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY - $0.safeAreaInsets.top } action: { top in
                             if showsPanel, !isClosing { sheetHeight = max(full - top, 0) }
@@ -209,8 +227,14 @@ struct WatchScreen: View {
                         .background { SheetClosing { closePanel() } }
                 }
             }
+            #endif
         }
         .background(Color(AmbientView.base))
+        #if targetEnvironment(macCatalyst)
+        .modifier(PlaybackKeys(model: model, enabled: acceptsShortcuts, openComments: postActions?.comments))
+        .focusedSceneValue(\.playingFeed, acceptsShortcuts ? model : nil)
+        .focusedSceneValue(\.postActions, postActions)
+        #endif
         .immersive()
         .navigationBarBackButtonHidden()
         .navigationBarTitleDisplayMode(.inline)
@@ -258,7 +282,15 @@ struct WatchScreen: View {
                         let m = router.model(s)
                         ZStack {
                             Color(AmbientView.base).onTapGesture { showsTools = false }
-                            if !m.posts.isEmpty { page(m, s == router.stream) } else if s != router.stream { ProgressView().controlSize(.large) }
+                            if !m.posts.isEmpty {
+                                page(m, s == router.stream)
+                            } else if s != router.stream {
+                                #if targetEnvironment(macCatalyst)
+                                if isSwiping { ProgressView().controlSize(.large) }
+                                #else
+                                ProgressView().controlSize(.large)
+                                #endif
+                            }
                         }
                         .containerRelativeFrame([.horizontal, .vertical])
                         // 露出来就先拉好。还不知道在哪个城市的不在这里问
@@ -350,6 +382,38 @@ struct WatchScreen: View {
         isClosing = true
         sheetHeight = 0
     }
+
+    #if targetEnvironment(macCatalyst)
+    private func compactComments(_ post: Post, height: CGFloat) -> some View {
+        let dismiss = { withAnimation(.smooth(duration: 0.3)) { showsPanel = false } }
+        return VStack(spacing: 0) {
+            Color.clear.contentShape(.rect)
+                .onTapGesture(perform: dismiss)
+                .accessibilityLabel("关闭评论")
+                .accessibilityAddTraits(.isButton)
+            PostPanel(post: post, model: model, isDocked: true, close: dismiss)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .glassEffect(.regular.tint(.black.opacity(0.28)), in: .rect(cornerRadius: 26))
+                .padding(.horizontal, 8)
+        }
+        .transition(.opacity)
+    }
+
+    private var acceptsShortcuts: Bool {
+        isFront && !writes && !showsPanel && !router.showsLogin && !isZoomed
+    }
+
+    private var postActions: PostActions? {
+        guard acceptsShortcuts, let post = model.current, post.live == nil else { return nil }
+        return PostActions(like: {
+            _ = Reactions.of(post).pokeLike(post, client: client, router: router)
+        }, comments: {
+            isClean = false
+            opened(post)
+        })
+    }
+    #endif
 
     private func opened(_ post: Post) {
         isClosing = false

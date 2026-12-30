@@ -4,6 +4,7 @@ import SwiftUI
 
 /// 看视频时角上那颗按钮里的工具：搜索，和这条作品的播放设置
 struct WatchTools: View {
+    @AppStorage("autoPlayNextVideo") private var autoPlayNext = false
     let model: FeedModel
     /// 四条主要的流：没有返回键，回首页和「我」放在这里
     let isMain: Bool
@@ -36,6 +37,11 @@ struct WatchTools: View {
         }
         let pool = model.pool, quality = pool.clock.pendingQuality ?? pool.clock.quality
         var items = head
+        #if targetEnvironment(macCatalyst)
+        items.append(ToolItem(title: autoPlayNext ? "关闭连播" : "开启连播",
+                              symbol: autoPlayNext ? "play.circle.fill" : "play.circle",
+                              action: .run { autoPlayNext.toggle() }))
+        #endif
         items.append(ToolItem(title: "听抖音", symbol: "headphones", action: .run { isMain ? router.listen(router.stream) : router.listen(model) }))
         items.append(ToolItem(title: "倍速", symbol: "gauge.with.dots.needle.67percent", text: pool.rate == 1 ? nil : pool.rate.speed, action: .menu {
             tools.rates.map { r in UIAction(title: r == 1 ? "正常" : r.speed, state: r == pool.rate ? .on : .off) { _ in pool.rate = r } }

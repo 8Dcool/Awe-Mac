@@ -14,7 +14,8 @@ final class Reaction {
     var isCollected: Bool
     var collects: Int
     var comments: Int
-    var isFollowed: Bool
+    private let author: Author
+    var isFollowed: Bool { Reactions.follow(author).isFollowed }
 
     init(_ p: Post) {
         isLiked = p.isLiked
@@ -22,7 +23,7 @@ final class Reaction {
         isCollected = p.isCollected
         collects = p.collects
         comments = p.comments
-        isFollowed = p.author.isFollowed
+        author = p.author
     }
 
     /// 点赞键。连着快戳一直是赞，不会赞了又取消；停一下再点才是取消。返回这一下要不要冒爱心
@@ -61,18 +62,44 @@ final class Reaction {
     }
 
     func toggleFollow(_ post: Post, client: AweClient, router: Router) {
-        guard client.session == .signedIn else { router.showsLogin = true; return }
-        let on = !isFollowed
-        isFollowed = on
-        following.want(on, from: !on) { try await client.setFollowed(post.author, $0) } failed: { [self] back, error in
-            isFollowed = back
-            router.handle(error)
-        }
+        Reactions.follow(author).toggle(post.author, client: client, router: router)
     }
 
     @ObservationIgnored private let liking = LastWins()
     @ObservationIgnored private let collecting = LastWins()
-    @ObservationIgnored private let following = LastWins()
+}
+
+/// 同一作者的作品、评论和主页共用关注状态。
+@MainActor
+@Observable
+final class AuthorFollow {
+    private(set) var isFollowed: Bool
+    @ObservationIgnored private var following = LastWins()
+
+    init(_ author: Author) { isFollowed = author.isFollowed }
+
+    func refresh(_ author: Author, client: AweClient) async {
+        guard client.session == .signedIn, !following.isRunning else { return }
+        let before = following.changed
+        let current = await client.isFollowing(author)
+        guard !Task.isCancelled, following.changed == before else { return }
+        following = LastWins()
+        isFollowed = current
+    }
+
+    func toggle(_ author: Author, client: AweClient, router: Router) {
+        guard client.session == .signedIn else { router.showsLogin = true; return }
+        let on = !isFollowed
+        isFollowed = on
+        let generation = client.generation
+        following.want(on, from: !on) {
+            guard generation == client.generation else { return }
+            try await client.setFollowed(author, $0)
+        } failed: { [self] back, error in
+            isFollowed = back
+            router.handle(error)
+        }
+    }
 }
 
 /// 界面点了马上变，发给抖音的只有停手以后的结果，来回点又点回原样就不发。
@@ -81,8 +108,8 @@ final class Reaction {
 private final class LastWins {
     private var confirmed: Bool?
     private var wanted = false
-    private var changed = Date.distantPast
-    private var isRunning = false
+    private(set) var changed = Date.distantPast
+    private(set) var isRunning = false
 
     func want(_ on: Bool, from old: Bool, send: @escaping (Bool) async throws -> Void, failed: @escaping (Bool, Error) -> Void) {
         if confirmed == nil { confirmed = old }
@@ -108,6 +135,17 @@ private final class LastWins {
 
 @MainActor
 enum Reactions {
+    private static var authors: [String: AuthorFollow] = [:]
+    private static var generation = -1
+    static func follow(_ author: Author) -> AuthorFollow {
+        let current = AweClient.shared.generation
+        if generation != current { authors.removeAll(); generation = current }
+        if let state = authors[author.id] { return state }
+        let state = AuthorFollow(author)
+        authors[author.id] = state
+        return state
+    }
+
     private static var all: [String: Reaction] = [:]
     static func of(_ post: Post) -> Reaction {
         if let r = all[post.id] { return r }

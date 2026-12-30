@@ -2,53 +2,99 @@
   <img src="docs/icon.png" alt="Awe" width="112" height="112">
 </p>
 
-<h1 align="center">Awe</h1>
+<h1 align="center">Awe for Mac</h1>
 
-[![Version](https://img.shields.io/github/v/release/huami1314/Awe?label=version&color=161823)](https://github.com/huami1314/Awe/releases/latest)
-[![Platform](https://img.shields.io/badge/iOS-26%2B-161823?logo=apple)](#安装)
-[![SwiftUI](https://img.shields.io/badge/Swift-SwiftUI-orange?logo=swift)](https://github.com/huami1314/Awe)
-[![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
+<p align="center">
+  <strong>macOS 26+</strong> · Mac Catalyst · SwiftUI · <a href="LICENSE">GPL-3.0</a>
+</p>
 
-第三方抖音客户端，适配 iPhone Duo 与普通 iPhone。
+基于 [huami1314/Awe](https://github.com/huami1314/Awe) 的第三方抖音Mac客户端
 
-> **测试环境**：iPhone Duo、iPhone 18 Pro Max · iOS `27.2`
+## 播放亮点
 
-## 功能
+**视频缓存不写入硬盘 · Mac 版新增**
 
-- **视频流**：推荐、关注、同城、直播，左右滑切换，可排序、可隐藏；支持图文和实况照片。
-- **弹幕倍速**：弹幕显示与发送，倍速、清晰度选档，长按加速可左右换挡、下滑锁定。
-- **清屏**：双指放大进入清屏，返回桌面转为画中画。
-- **听抖音**：将视频流或搜索结果当作歌单播放，跳过直播和图文，锁屏切换上下条，支持定时停止。
-- **互动**：评论、回复、表情、配图、@，点赞、收藏、火花，私信与互动消息，分享给好友可多选。需登录抖音。
-- **折叠屏**：外屏、内屏、半折分别适配布局。
+刷视频时，Awe 将播放和预加载的视频分段保存在内存中，不写入硬盘缓存。缓存上限为 **512 MiB**，退出应用后自动释放。可在设置中查看用量或手动清除。
 
-## 安装
+**可选片源最高画质 · 继承自原项目**
 
-[Releases](https://github.com/huami1314/Awe/releases/latest) 下载 `Awe.ipa`，用自己的证书签名安装，需要 iOS 26 以上。有新版本时应用内会提醒。
+在 Mac 上也能选择当前视频提供的最高画质，包括 **2K、4K** 等高清档位。遇到 HDR 片源时，兼容的设备和显示器还可呈现 **HDR** 效果。左上角实时显示播放分辨率和帧率，方便确认实际播放规格。
 
-## 编译
+**自适应刷新率优化 · Mac 版新增**
 
-需要 Xcode 27.1 以上和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。
+针对 MacBook Pro 播放视频时屏幕持续运行在 **120 Hz** 的情况，Mac 版减少了不必要的界面刷新，弹幕隐藏时也会停止逐帧更新。在启用 ProMotion 的显示器上，macOS 可根据视频帧率和屏幕上的其他动态内容调整刷新率，减少不必要的高刷新率功耗。
+
+[Mac 版功能](#mac-版功能) · [键盘快捷键](#键盘快捷键) · [编译与运行](#编译与运行)
+
+## Mac 版功能
+
+### 播放设置
+
+- **视频连播**　从菜单栏选择「播放 → 视频连播」，或在视频工具栏点击「开启连播」。播完自动切到下一条视频，跳过直播和图文。查看评论时暂缓切换。关闭后恢复单条循环，重启后保留选择。
+- **清晰度选择**　在「设置 → 清晰度」中选择默认画质，也可以在视频工具栏单独切换。实际可用档位取决于片源。
+- **播放信息**　例如 `1920 × 1080 · 30.0 FPS` 表示正在播放 1080p、每秒 30 帧的视频。暂停时显示 `0.0 FPS`。屏幕刷新率由系统调节，可能与视频帧率不同。
+
+### 鼠标与窗口
+
+- **滚轮翻页**　向上滚看上一条，向下滚看下一条。轻滚即可翻页，相邻两次同向滚动间隔小于 0.25 秒时合并为一次，避免连跳。触控板保留系统滑动翻页。
+- **评论布局**　宽窗口在视频左侧显示评论，竖屏窄窗口将评论放在底部。单击上方视频或留白即可收起评论，播放或暂停状态保持不变。
+- **评论图片**　点击缩略图查看大图，单击图片或周围空白即可回到原来的评论位置。
+- **作者与互动**　点击头像进入作者主页，点击头像下方的红色「＋」关注作者。已关注或查看自己的作品时隐藏加号。爱心下方显示点赞数。
+- **作者主页**　放大作品封面，随窗口宽度自动调整每行显示的数量。
+
+## 键盘快捷键
+
+在视频播放页面使用，无需按住修饰键。
+
+| 按键 | 操作 |
+| --- | --- |
+| <kbd>空格</kbd> | 播放或暂停 |
+| <kbd>↑</kbd> 或 <kbd>W</kbd> | 上一条 |
+| <kbd>↓</kbd> 或 <kbd>S</kbd> | 下一条 |
+| 点按 <kbd>←</kbd> 或 <kbd>A</kbd> | 后退 5 秒 |
+| 点按 <kbd>→</kbd> 或 <kbd>D</kbd> | 前进 5 秒 |
+| 长按 <kbd>→</kbd> 或 <kbd>D</kbd> | 按住 0.35 秒后以 2 倍速播放，松开恢复原速，不额外快进 |
+| <kbd>Z</kbd> | 点赞或取消点赞 |
+| <kbd>X</kbd> | 打开评论，再按一次关闭 |
+| <kbd>H</kbd> | 进入或退出全屏 |
+
+快进、后退和长按加速适用于普通视频。评论区打开时，先退出文字输入或关闭图片预览，再按 <kbd>X</kbd> 收起评论。输入文字或登录时，播放快捷键暂停响应。
+
+## 原版功能
+
+- 推荐、关注、同城和直播四种内容流，支持调整顺序和隐藏入口，也可浏览图文与实况照片。
+- 弹幕显示与发送、倍速播放、清晰度选档、清屏和画中画。
+- 「听抖音」可将视频流或搜索结果作为歌单播放，支持定时停止。
+- 登录后可评论、回复、发送表情和图片、@ 用户、点赞、收藏、私信和分享。
+
+## 编译与运行
+
+### Mac 版
+
+需要 macOS 26 或更高版本、Xcode 27.1 或更高版本，以及 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。在完整仓库的根目录运行以下命令。
 
 ```sh
 brew install xcodegen
-scripts/build-ipa.sh      # 产物是未签名的 build/Awe.ipa
+sh scripts/build-mac.sh
+open build/mac/Build/Products/Release-maccatalyst/Awe.app
 ```
 
-## 反馈
+脚本会生成 Xcode 工程，编译 Release 版并完成本机签名。也可以先运行 `xcodegen generate`，再用 Xcode 打开 `Awe.xcodeproj`，选择 **My Mac (Mac Catalyst)** 运行。
 
-有问题或建议可以在 [Issues](https://github.com/huami1314/Awe/issues) 提出。
+### iPhone 版
 
-## 鸣谢
+原项目支持 iOS 26 及以上，针对 iPhone Duo 和普通 iPhone 适配。可从[原项目 Releases](https://github.com/huami1314/Awe/releases/latest) 下载 `Awe.ipa`，或运行以下命令生成未签名的 `build/Awe.ipa`，再用自己的证书签名安装。
 
-部分接口参考了 [DouDuo](https://github.com/81199000/DouDuo) 和 [douyin-tv](https://github.com/Amor5207/douyin-tv)。
+```sh
+sh scripts/build-ipa.sh
+```
 
-## 免责
+## 鸣谢与许可
 
-核心功能基于抖音 Web 端实现，抖音改版后可能出现功能失效、异常等情况，会视情况尽力维护。
+感谢 [huami1314/Awe](https://github.com/huami1314/Awe) 原作者及贡献者。部分接口参考了 [DouDuo](https://github.com/81199000/DouDuo) 和 [douyin-tv](https://github.com/Amor5207/douyin-tv)。
 
-使用第三方客户端存在相应风险，不排除账号被封禁、封控等情况。使用即视为同意自行承担全部风险，作者不负任何责任。
+本项目采用 [GPL-3.0](LICENSE) 许可证。版权及第三方声明见 [NOTICE](NOTICE)。
 
-## 许可
+## 使用说明与风险
 
-[GPL-3.0](LICENSE)。与抖音、字节跳动无关，仅供学习研究。
+本项目仅供学习研究，与抖音、字节跳动无关。核心功能基于抖音 Web 端实现，网页改版可能导致部分功能失效。使用第三方客户端存在账号受限或封禁的风险，请自行评估。使用即表示愿意自行承担相关风险，作者不负任何责任。

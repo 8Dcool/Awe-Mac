@@ -57,6 +57,26 @@ struct GlassBar: View {
                     Button { router.open(.author(post.author)) } label: { Avatar(url: post.author.avatar, size: 36) }
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(post.author.name)的主页")
+                        #if targetEnvironment(macCatalyst)
+                        .overlay(alignment: .bottom) {
+                            if !r.isFollowed && !client.isMe(post.author) {
+                                Button {
+                                    guard !r.isFollowed else { return }
+                                    r.toggleFollow(post, client: client, router: router)
+                                } label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 16, height: 16)
+                                        .background(Color.brand, in: .circle)
+                                        .contentShape(.circle)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("关注\(post.author.name)")
+                                .offset(y: 5)
+                            }
+                        }
+                        #endif
                     VStack(alignment: .leading, spacing: 1) {
                         Text(post.author.name).font(.callout.weight(.semibold))
                         PostMeta(post: post).font(.caption).foregroundStyle(.white.opacity(0.65))
@@ -78,13 +98,27 @@ struct GlassBar: View {
                     }
                     if post.live == nil {
                         Button { if r.pokeLike(post, client: client, router: router) { burst(CGPoint(x: heart.midX, y: heart.minY - 14)) } } label: {
-                            Image(systemName: r.isLiked ? "heart.fill" : "heart")
+                            let icon = Image(systemName: r.isLiked ? "heart.fill" : "heart")
                                 .font(.system(size: 22, weight: .medium))
                                 .foregroundStyle(r.isLiked ? Color.brand : .white)
                                 .contentTransition(.symbolEffect(.replace))
                                 .symbolEffect(.bounce, options: .speed(1.6), value: r.pokes)
+                            #if targetEnvironment(macCatalyst)
+                            VStack(spacing: 1) {
+                                icon
+                                Text(r.likes.short)
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .frame(width: 40)
+                            }
+                            .frame(width: 48, height: 48)
+                            .contentShape(.rect)
+                            #else
+                            icon
                                 .frame(width: 48, height: 48)
                                 .contentShape(.circle)
+                            #endif
                         }
                         .buttonStyle(.plain)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("watch")) } action: { heart = $0 }
@@ -209,7 +243,10 @@ private struct BarFill: View {
         Rectangle()
             .fill(.white.opacity(scrub == nil ? 0.16 : 0.3))
             .scaleEffect(x: t / total, anchor: .leading)
+            // Mac 上连续插值会让整个播放期间都有动画，直接跟随播放器的时间回调。
+            #if !targetEnvironment(macCatalyst)
             .animation(scrub == nil && t > 0.3 ? .linear(duration: 0.25) : nil, value: t)
+            #endif
             .accessibilityHidden(true)
     }
 }

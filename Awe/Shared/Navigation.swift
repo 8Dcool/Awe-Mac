@@ -133,9 +133,18 @@ struct PostGrid: View {
 
     private var watchedID: String? { opened?.current?.id }
 
+    private var largeCovers: Bool {
+        #if targetEnvironment(macCatalyst)
+        true
+        #else
+        false
+        #endif
+    }
+
     private var covers: some View {
-        ScrollViewReader { proxy in
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 118, maximum: 220), spacing: 1)], spacing: 1) {
+        let size: GridItem.Size = largeCovers ? .adaptive(minimum: 248, maximum: 496) : .adaptive(minimum: 118, maximum: 220)
+        return ScrollViewReader { proxy in
+            LazyVGrid(columns: [GridItem(size, spacing: 1)], spacing: 1) {
                 ForEach(Array(list.items.enumerated()), id: \.element.id) { i, post in cover(i, post) }
             }
             .onChange(of: watchedID, initial: true) { resume?.watched = watchedID }
@@ -147,7 +156,7 @@ struct PostGrid: View {
     private func cover(_ i: Int, _ post: Post) -> some View {
         let watched = post.id == watchedID
         return Button { open(i) } label: {
-            RemoteImage(url: post.poster, pixels: 500)
+            RemoteImage(url: post.poster, pixels: largeCovers ? 900 : 500)
                 .aspectRatio(3 / 4, contentMode: .fit)
                 .overlay(alignment: .bottomLeading) {
                     Label(post.likes.short, systemImage: "heart.fill")
@@ -162,7 +171,11 @@ struct PostGrid: View {
         .id(post.id)
         .matchedTransitionSource(id: post.id, in: zoom) { $0.clipShape(.rect(cornerRadius: 0)) }
         .accessibilityLabel(watched ? "刚刚看过，\(post.caption)" : post.caption)
-        .onAppear { if post.id == list.items.last?.id { Task { await list.loadMore() } } }
+        // LazyVGrid 会提前创建屏外的封面，等最后一张真正进入视口再翻页。
+        .onScrollVisibilityChange(threshold: 0.05) { visible in
+            guard visible, post.id == list.items.last?.id, list.hasMore else { return }
+            Task { await list.loadMore() }
+        }
     }
 
     @ViewBuilder private var state: some View {

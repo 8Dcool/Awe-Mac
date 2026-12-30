@@ -21,6 +21,7 @@ struct FeedPager: UIViewControllerRepresentable {
     var dock: CGFloat = 0
     var closesOnTap = false
     var isScrollEnabled: Bool
+    var autoPlayNext: Bool
     var onDoubleTap: (Post, CGPoint) -> Void
     /// 位置从画面左上角算起
     var onTap: (Post, CGPoint) -> Bool
@@ -38,6 +39,7 @@ struct FeedPager: UIViewControllerRepresentable {
         vc.isClean = isClean
         vc.follow(isFront: isFront, scene: scene)
         vc.scrolls = isScrollEnabled
+        vc.autoPlayNext = autoPlayNext
         vc.setSafe(safe, systemRight: systemRight, obstruction: obstruction, dock: dock, closesOnTap: closesOnTap)
     }
 
@@ -57,6 +59,7 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
     private var dock: CGFloat = 0
     private var laidOut = CGSize.zero
     private var stepping = false
+    var autoPlayNext = false
     /// 半屏面板开着：点画面就是关面板
     private var closesOnTap = false
     var onDoubleTap: ((Post, CGPoint) -> Void)?
@@ -152,6 +155,14 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
         collection = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
         collection.backgroundColor = AmbientView.base
         collection.isPagingEnabled = true
+        #if targetEnvironment(macCatalyst)
+        // 触控板仍由系统分页。鼠标滚轮直接翻页，不必滚过半个窗口。
+        collection.panGestureRecognizer.allowedScrollTypesMask = .continuous
+        let wheel = UIPanGestureRecognizer(target: self, action: #selector(handleWheel(_:)))
+        wheel.allowedTouchTypes = []
+        wheel.allowedScrollTypesMask = .discrete
+        collection.addGestureRecognizer(wheel)
+        #endif
         collection.showsVerticalScrollIndicator = false
         collection.contentInsetAdjustmentBehavior = .never
         collection.scrollsToTop = false
@@ -173,7 +184,12 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
             cell.canZoom = self.canZoom
             cell.onSpread = { [weak self] in self?.isZooming = true; self?.onSpread?() }
             cell.onZoom = { [weak self] on in self?.isZooming = on; self?.onZoom?(on) }
-            cell.video.onSwap = { [weak self] in self?.aimPiP() }
+            cell.video.onSwap = { [weak self, weak cell] in
+                self?.aimPiP()
+                #if targetEnvironment(macCatalyst)
+                cell?.updateVideoStats(force: true)
+                #endif
+            }
             cell.gallery.onTurn = { [weak self, weak cell] page in
                 guard let cell else { return }
                 self?.model.pool.turned(cell.gallery, to: page)
@@ -182,6 +198,13 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
         }
         source = .init(collectionView: collection) { c, path, id in c.dequeueConfiguredReusableCell(using: cell, for: path, item: id) }
         model.onChange = { [weak self] reset in self?.apply(reset: reset) }
+        #if targetEnvironment(macCatalyst)
+        model.pool.onVideoFinish = { [weak self] in self?.advanceVideo() ?? false }
+        model.pool.onVideoTick = { [weak self] id in
+            guard let self, self.isActive, let cell = self.cells.object(forKey: id as NSString), cell.post?.id == id else { return }
+            cell.updateVideoStats()
+        }
+        #endif
         model.pool.onPause = { [weak self] on in
             guard let self, let id = self.model.pool.currentID else { return }
             self.cells.object(forKey: id as NSString)?.setPaused(on)
@@ -220,8 +243,52 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
 
     private func jump(to i: Int) {
         guard laidOut.height > 0 else { return }
+        stepping = false
         collection.setContentOffset(CGPoint(x: 0, y: CGFloat(i) * laidOut.height), animated: false)
     }
+
+    #if targetEnvironment(macCatalyst)
+    private var lastWheelDirection = 0
+    private var lastWheelInput: CFTimeInterval = 0
+
+    @objc private func handleWheel(_ wheel: UIPanGestureRecognizer) {
+        guard isActive, collection.isScrollEnabled, laidOut.height > 0,
+              wheel.state == .began || wheel.state == .changed || wheel.state == .ended else { return }
+        let delta = wheel.translation(in: collection)
+        wheel.setTranslation(.zero, in: collection)
+        guard abs(delta.y) > abs(delta.x) else { return }
+        let direction = delta.y < 0 ? 1 : -1
+        let now = CACurrentMediaTime()
+        // 第一下立即翻页，后续同向滚动只延长本次手势，不排队翻页。
+        let continuing = direction == lastWheelDirection && now - lastWheelInput < 0.25
+        guard continuing || !stepping else { return }
+        lastWheelInput = now
+        lastWheelDirection = direction
+        if !continuing { step(direction) }
+    }
+
+    private func advanceVideo() -> Bool {
+        guard autoPlayNext, isActive, viewIfLoaded?.window != nil, laidOut.height > 0,
+              let post = model.current, post.id == model.pool.currentID, post.live == nil, !post.isGallery,
+              !collection.isTracking, !collection.isDragging, !collection.isDecelerating else { return false }
+        if stepping { return true }
+        let start = model.index + 1
+        guard let next = model.posts[start...].firstIndex(where: { !$0.isGallery && $0.live == nil }) else {
+            if model.hasMore { Task { await model.loadMore() } }
+            return false
+        }
+        guard next < collection.numberOfItems(inSection: 0) else { return false }
+        if next == start {
+            step(1)
+        } else {
+            // 跨过直播和图文时直接定位，避免滚动途中播放它们。
+            jump(to: next)
+            sync()
+            settle()
+        }
+        return true
+    }
+    #endif
 
     private func step(_ by: Int) {
         let i = model.index + by
@@ -257,6 +324,7 @@ final class FeedPagerController: UIViewController, UICollectionViewDelegate {
 
     // MARK: 滚动
 
+    func scrollViewWillBeginDragging(_ s: UIScrollView) { stepping = false }
     func scrollViewDidScroll(_ s: UIScrollView) { if s.isTracking || s.isDecelerating || s.isDragging || stepping { sync() } }
     func scrollViewDidEndScrollingAnimation(_ s: UIScrollView) { stepping = false; sync(); settle() }
     func scrollViewDidEndDecelerating(_ s: UIScrollView) { sync(); settle() }

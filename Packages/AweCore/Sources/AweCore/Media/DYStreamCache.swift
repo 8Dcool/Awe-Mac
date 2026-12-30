@@ -6,7 +6,7 @@ import Network
 import UIKit
 #endif
 
-/// 边下边播。
+/// 边下边播。Mac Catalyst 只缓存到内存；以下文件缓存说明适用于 iOS。
 ///
 /// 播放器永远只认一个地址 `ddstream://<id>`，数据全部由这里供：
 /// 本地已有的字节直接从文件读，没有的现场从抖音 CDN 拉、一边喂给播放器一边写进同一个文件。
@@ -96,10 +96,12 @@ enum DYStream {
     /// 给播放器的资源：本地整条有 → 本地文件；开着边下边播 → ddstream 资源；否则原样在线
     static func asset(for item: DYAweme, remote: URL) -> AVURLAsset {
         if remote.isFileURL { return AVURLAsset(url: remote) }
+        #if !targetEnvironment(macCatalyst)
         if DYVideoQuality.choice(for: item) == nil, let local = DYVideoCache.localURL(item.id) {
             DYVideoCache.touch(item.id)
             return AVURLAsset(url: local)
         }
+        #endif
         guard enabled else { return DYMedia.asset(remote) }
         let key = DYStreamStore.shared.register(item, remote: remote)
         let asset = AVURLAsset(url: url(for: key))
@@ -110,6 +112,9 @@ enum DYStream {
     /// 声音是另外读的（见 SoundTrack）：这条视频在本地的文件，和哪些字节已经到了
     static func audioSource(for playing: URL) -> SoundTrack.Source? {
         if playing.isFileURL { return .init(url: playing) }
+        #if targetEnvironment(macCatalyst)
+        return nil // 内存视频的音轨由 AVPlayer 随画面一起播放。
+        #else
         guard let key = id(of: playing), let e = DYStreamStore.shared.entry(key) else { return nil }
         if let whole = e.wholeURL { return .init(url: whole) }
         guard FileManager.default.fileExists(atPath: e.dataURL.path) else { return nil }
@@ -119,6 +124,7 @@ enum DYStream {
             defer { e.lock.unlock() }
             return DYStreamPlan.contiguous(from: range.lowerBound, in: e.ranges) >= Int64(range.count)
         }
+        #endif
     }
 
     /// 重建播放器时接着用这条已有的边下边播缓存（没登记过 / 关了边下边播返回 nil）
@@ -200,7 +206,11 @@ final class DYStreamEntry: @unchecked Sendable {
     var resolved: URL?
     var total: Int64?
     var contentType = "video/mp4"
+    #if targetEnvironment(macCatalyst)
+    var ranges: [Range<Int64>] { VideoMemoryCache.shared.ranges(key) }
+    #else
     var ranges: [Range<Int64>] = []
+    #endif
     var mediaStart: Int64?
     /// 拖进度条 / 读尾部 moov 时临时放开的窗口
     var windows: [Range<Int64>] = []
@@ -221,6 +231,12 @@ final class DYStreamEntry: @unchecked Sendable {
         id = item.id; self.key = key; self.item = item; self.sources = sources
     }
 
+    #if targetEnvironment(macCatalyst)
+    var wholeURL: URL? { nil }
+    func read(_ offset: Int64, _ count: Int) -> Data? {
+        VideoMemoryCache.shared.read(key, at: offset, count: count)
+    }
+    #else
     /// 已经整条收进正式缓存的文件（只有默认档会收）
     var wholeURL: URL? { key == id ? DYVideoCache.localURL(id) : nil }
     var dataURL: URL { DYStreamStore.dir.appendingPathComponent("\(key).part") }
@@ -269,7 +285,12 @@ final class DYStreamEntry: @unchecked Sendable {
         return writer
     }
 
+    #endif
+
     func write(_ data: Data, at offset: Int64) {
+        #if targetEnvironment(macCatalyst)
+        VideoMemoryCache.shared.write(data, key: key, id: id, at: offset)
+        #else
         guard var h = openWriter() else { return }
         do {
             try h.seek(toOffset: UInt64(offset))
@@ -284,20 +305,14 @@ final class DYStreamEntry: @unchecked Sendable {
         }
         if Self.oldWrite { closeWriter() }
         ranges = DYStreamPlan.insert(offset..<(offset + Int64(data.count)), into: ranges)
+        #endif
         fetched += Int64(data.count)
         if mediaStart == nil, let total {
             mediaStart = DYStreamPlan.mediaStart(total: total) { o, n in
                 let have = DYStreamPlan.contiguous(from: o, in: ranges)
-                return have >= 8 ? self.readRaw(o, Int(min(Int64(n), have))) : nil
+                return have >= 8 ? self.read(o, Int(min(Int64(n), have))) : nil
             }
         }
-    }
-
-    private func readRaw(_ offset: Int64, _ count: Int) -> Data? {
-        guard let h = try? FileHandle(forReadingFrom: dataURL) else { return nil }
-        defer { try? h.close() }
-        try? h.seek(toOffset: UInt64(offset))
-        return try? h.read(upToCount: count)
     }
 
     var shape: DYStreamPlan.Shape? {
@@ -347,7 +362,9 @@ final class DYStreamStore: @unchecked Sendable {
         if let e = entries[key] { e.item = item; e.sources = sources; e.lastUsed = Date(); return key }
         DYLiveModel.log("DDQUALITY \(item.id.suffix(6)) want=\(DYVideoQuality.current.rawValue) cellular=\(DYNetPath.shared.cellular) pick=\(chosen.map { String($0.res) } ?? "auto") gears=\((item.gears ?? []).map { String($0.res) }.joined(separator: ","))")
         let e = DYStreamEntry(key: key, item: item, sources: sources)
+        #if !targetEnvironment(macCatalyst)
         e.loadMeta()
+        #endif
         entries[key] = e
         return key
     }
@@ -365,10 +382,13 @@ final class DYStreamStore: @unchecked Sendable {
         let previous = currentID
         let moved = previous != id || abs((playhead[id] ?? -1) - seconds) > 0.05
         currentID = id; playhead[id] = seconds
+        #if targetEnvironment(macCatalyst)
+        if previous != id { VideoMemoryCache.shared.prioritize(id) }
+        #endif
         if moved { advancedAt = Date() }
         let leaving = previous != id ? entries.values.filter { $0.id == previous } : []
         lock.unlock()
-        DYStreamLoader.shared.bump()
+        DYStreamLoader.shared.bump(id, changed: previous != id)
         logLeave(leaving)
         if previous != id, let e = entry(forVideo: id) { DYStreamLoader.shared.pump(e) }
         if previous != id { scheduleTrim() }
@@ -381,12 +401,15 @@ final class DYStreamStore: @unchecked Sendable {
         let previous = currentID
         let changed = previous != id
         // 上一条到切走都没再跟 ddstream 要字节 = 预热已缓冲够（或走本地整条），记一笔 src=buffered
+        #if targetEnvironment(macCatalyst)
+        if changed { VideoMemoryCache.shared.prioritize(id) }
+        #endif
         let unmet = changed ? ttfbArmed : nil
         if changed { currentID = id; advancedAt = Date(); if playhead[id] == nil { playhead[id] = seconds }; ttfbArmed = (id, Date()) }
         let leaving = changed ? entries.values.filter { $0.id == previous } : []
         lock.unlock()
         if let unmet { DYLiveModel.log("DDTTFB \(unmet.id.suffix(6)) ms=-1 src=buffered") }
-        if changed { DYStreamLoader.shared.bump(); scheduleTrim() }
+        if changed { DYStreamLoader.shared.bump(id, changed: true); scheduleTrim() }
         logLeave(leaving)
         if let e = entry(forVideo: id) { DYStreamLoader.shared.pump(e) }
     }
@@ -438,7 +461,11 @@ final class DYStreamStore: @unchecked Sendable {
     func isCurrent(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return currentID == id }
 
     func setKept(_ ids: Set<String>?, owner: ObjectIdentifier) {
-        lock.lock(); kept[owner] = ids; lock.unlock()
+        lock.lock(); kept[owner] = ids
+        #if targetEnvironment(macCatalyst)
+        VideoMemoryCache.shared.keepNearby(Set(kept.values.joined()))
+        #endif
+        lock.unlock()
     }
     func isKept(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return kept.values.contains { $0.contains(id) } }
 
@@ -487,7 +514,11 @@ final class DYStreamStore: @unchecked Sendable {
         let e = id.flatMap { cid in entries.values.filter { $0.id == cid }.max { $0.lastUsed < $1.lastUsed } }
         lock.unlock()
         guard let id else { return false }
+        #if targetEnvironment(macCatalyst)
+        var complete = false
+        #else
         var complete = DYVideoCache.localURL(id) != nil
+        #endif
         if !complete, let e { e.lock.lock(); complete = e.complete; e.lock.unlock() }
         return DYStreamPlan.preloadShouldYield(currentBuffered: ahead, currentComplete: complete)
     }
@@ -511,6 +542,7 @@ final class DYStreamStore: @unchecked Sendable {
         e.lock.unlock()
     }
 
+    #if !targetEnvironment(macCatalyst)
     /// 下完整条：硬链接成正式缓存（DYVideoCache 的 <id>.mp4，不多占空间），之后直接本地播
     func finishIfComplete(_ e: DYStreamEntry) {
         e.lock.lock(); let done = e.complete && !e.adopted && e.key == e.id, total = e.total ?? 0
@@ -522,6 +554,8 @@ final class DYStreamStore: @unchecked Sendable {
         DYLiveModel.log("DDSTREAM complete \(e.id.suffix(6)) \(total / 1024)KB")
     }
 
+    #endif
+
     /// 边下边播的半截文件最多占多少（超了按最近使用淘汰）
     static let keepBytes: Int64 = 150 * 1024 * 1024
 
@@ -529,6 +563,20 @@ final class DYStreamStore: @unchecked Sendable {
     /// 规则：已整条收进正式缓存的、孤儿文件直接删；其余按最近使用留 keep 条且不超过 keepBytes。
     /// 正在播 / 正在下 / 2 分钟内刚用过的不动。
     func trim(keepBytes budget: Int64 = DYStreamStore.keepBytes) {
+        #if targetEnvironment(macCatalyst)
+        // 只回收不再使用的登记信息，视频数据的容量由内存页表控制。
+        lock.lock(); defer { lock.unlock() }
+        let active = Set(kept.values.joined()).union(nextIDs)
+        let cutoff = Date().addingTimeInterval(-120)
+        for (key, e) in entries where e.id != currentID && !active.contains(e.id) && e.lastUsed < cutoff {
+            guard VideoMemoryCache.shared.ranges(key).isEmpty,
+                  e.lock.withLock({ e.inflight.isEmpty && !e.pumping }) else { continue }
+            entries[key] = nil
+            if !entries.values.contains(where: { $0.id == e.id }) {
+                items[e.id] = nil; buffered[e.id] = nil; playhead[e.id] = nil
+            }
+        }
+        #else
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileAllocatedSizeKey, .fileSizeKey]
         guard let files = try? fm.contentsOfDirectory(at: Self.dir, includingPropertiesForKeys: keys) else { return }
@@ -581,10 +629,12 @@ final class DYStreamStore: @unchecked Sendable {
         if removed > 0 {
             DYLiveModel.log("DDSTREAM trim removed=\(removed) freed=\(freed / 1024 / 1024)MB kept=\(kept) keptMB=\(keptBytes / 1024 / 1024)")
         }
+        #endif
     }
 
     /// 整条缓存已就位：删掉这条视频的半截文件（播放器那边下次读会走整条文件）
     func dropPartial(_ id: String) {
+        #if !targetEnvironment(macCatalyst)
         lock.lock()
         let parts = entries.values.filter { $0.id == id && !$0.adopted }
         lock.unlock()
@@ -598,6 +648,7 @@ final class DYStreamStore: @unchecked Sendable {
             try? FileManager.default.removeItem(at: e.dataURL)
             lock.lock(); entries[e.key] = nil; lock.unlock()
         }
+        #endif
     }
 
     func usedBytes() -> Int {
@@ -611,7 +662,11 @@ final class DYStreamStore: @unchecked Sendable {
     }
 
     func clearAll() {
+        #if targetEnvironment(macCatalyst)
+        VideoMemoryCache.shared.trim(to: 0)
+        #else
         lock.lock(); entries = [:]; lock.unlock()
+        #endif
         try? FileManager.default.removeItem(at: Self.dir)
         try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
     }
@@ -645,7 +700,11 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
     static let queue = DispatchQueue(label: "douduo.stream.loader")
 
     private static func makeSession() -> URLSession {
+        #if targetEnvironment(macCatalyst)
+        let c = URLSessionConfiguration.ephemeral
+        #else
         let c = URLSessionConfiguration.default
+        #endif
         // 6 正好等于「当前条 + 5 条预热」的连接数，再多一个请求就只能排队，
         // 日志里 12:07 那批 -1200/-1001 超时就是排到 20 秒被掐掉。放到 8 留出余量。
         c.httpMaximumConnectionsPerHost = 8
@@ -701,20 +760,47 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
 
     private let lock = NSLock()
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    #if targetEnvironment(macCatalyst)
+    // 按视频分别等待。预热条不需要在当前视频每次更新时间时都醒来。
+    private var sleepers: [UUID: (id: String, task: Task<Void, Error>)] = [:]
+
+    func bump(_ id: String, changed: Bool) {
+        let matches = lock.withLock {
+            sleepers.values.compactMap { changed || $0.id == id ? $0.task : nil }
+        }
+        for task in matches { task.cancel() }
+    }
+
+    private func park(_ id: String, current: Bool) async throws {
+        try Task.checkCancellation()
+        let token = UUID()
+        let timer = Task { try await Task.sleep(for: .seconds(current ? 2 : 10)) }
+        lock.withLock { sleepers[token] = (id, timer) }
+        defer { lock.withLock { sleepers[token] = nil } }
+        // 注册前已经换条时不能等到超时才开始加载。
+        if DYStreamStore.shared.isCurrent(id) != current { timer.cancel(); return }
+        await withTaskCancellationHandler {
+            _ = await timer.result
+        } onCancel: { timer.cancel() }
+        try Task.checkCancellation()
+    }
+    #else
     /// 播放位置 / 当前条一变就 +1；挂起的请求看到变化就回去重新判断
     private var generation = 0
 
-    func bump() { lock.lock(); generation &+= 1; lock.unlock() }
+    func bump(_ id: String, changed: Bool) { lock.lock(); generation &+= 1; lock.unlock() }
     private var gen: Int { lock.lock(); defer { lock.unlock() }; return generation }
 
     /// 超出允许范围的请求在这里等：播放位置推进 / 换条 / 超时 就回去重算
-    private func park(seconds: Double) async throws {
+    private func park(_ id: String, current: Bool) async throws {
         let start = gen
-        let deadline = Date().addingTimeInterval(seconds)
+        let deadline = Date().addingTimeInterval(2)
         while gen == start, Date() < deadline {
             try await Task.sleep(for: .milliseconds(150))
         }
     }
+
+    #endif
 
     /// 当前条的后台补货：不等播放器来要，自己把「播放位置之后 18–30 秒」提前下到本地。
     /// 播放器默认只在缓冲快见底时才来要数据，那时再联网就来不及，每次都卡 1–3 秒（模拟器实测）。
@@ -754,7 +840,7 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 e.lock.unlock()
                 guard let fetch else {
                     if need >= total { return }
-                    try? await self.park(seconds: 2)
+                    try? await self.park(e.id, current: true)
                     continue
                 }
                 do { try await self.download(e, fetch, sink: nil) } catch {
@@ -924,7 +1010,12 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 if local > 0 {
                     let n = Int(min(local, end - cursor, 2 * 1024 * 1024))
                     e.lock.lock(); let d = e.read(cursor, n); e.lock.unlock()
+                    // 查询区间后，其他下载可能刚好淘汰了这一页。重新判断缺口再拉。
+                    #if targetEnvironment(macCatalyst)
+                    guard let d, !d.isEmpty else { continue }
+                    #else
                     guard let d, !d.isEmpty else { throw URLError(.cannotOpenFile) }
+                    #endif
                     dr.respond(with: d)
                     DYStreamStore.shared.noteFirstByte(e.id, src: "local")
                     cursor += Int64(d.count)
@@ -998,8 +1089,8 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                     }
                     let parkT0 = Date()
                     parks += 1
-                    try await park(seconds: 2)
-                    if Date().timeIntervalSince(parkT0) > 1 {
+                    try await park(e.id, current: servingCurrent)
+                    if parks == 1, servingCurrent, Date().timeIntervalSince(parkT0) > 1 {
                         DYLiveModel.log("DDSTREAMPARK \(e.id.suffix(6)) cur=\(DYStreamStore.shared.isCurrent(e.id)) pos=\(String(format: "%.1f", DYStreamStore.shared.position(e.id) ?? -1)) at=\(cursor / 1024)KB allowed=\(allowed / 1024)KB horizon=\(horizon / 1024)KB waited=\(Int(Date().timeIntervalSince(parkT0) * 1000))ms")
                     }
                     // 非当前条连续 park 太久 = 播放器已划走但资源没释放（泄漏）：主动结束请求，别在后台永远空转。
@@ -1065,7 +1156,7 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
         }
     }
 
-    /// 拉一段网络数据：写进稀疏文件，同时按块喂给播放器（sink）
+    /// 拉一段网络数据：写进分段缓存，同时按块喂给播放器（sink）
     private func download(_ e: DYStreamEntry, _ range: Range<Int64>, sink: ((Data) -> Void)?, priority: Float = 0.15) async throws {
         // 非当前条先过闸：最多 2 路同时下，其余排队，保证当前条始终有连接可用。
         // 是不是当前条每次现查：补货、取文件信息、预热时开的播放器请求都不带优先级，
@@ -1108,15 +1199,18 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 // 按块收（URLSession 每次给几十 KB），不再逐字节 `for try await b in bytes`：
                 // 逐字节一条 10MB 视频就是一千万次异步迭代，真机分析里是后台 CPU 第一大户（发烫原因之一）
                 let chunks = DYChunkStream(session: session, request: r, priority: level)
+                #if DEBUG || !targetEnvironment(macCatalyst)
                 // 握手占比：每段网络请求是否复用连接、DNS/建连/TLS 各花多少（只记当前条）
                 chunks.onMetrics = { m in
                     guard DYStreamStore.shared.isCurrent(e.id), let t = m.transactionMetrics.last else { return }
                     func ms(_ a: Date?, _ b: Date?) -> Int { guard let a, let b else { return -1 }; return Int(b.timeIntervalSince(a) * 1000) }
                     DYLiveModel.log("DDSTREAMCONN \(e.id.suffix(6)) at=\(range.lowerBound / 1024)KB reused=\(t.isReusedConnection) dns=\(ms(t.domainLookupStartDate, t.domainLookupEndDate)) connect=\(ms(t.connectStartDate, t.connectEndDate)) tls=\(ms(t.secureConnectionStartDate, t.secureConnectionEndDate)) ttfb=\(ms(t.requestStartDate, t.responseStartDate)) proto=\(t.networkProtocolName ?? "-") host=\(t.request.url?.host ?? "-")")
                 }
+                #endif
                 let cid = ObjectIdentifier(chunks)
                 track(chunks)
                 defer { chunks.cancel(); untrack(cid) }
+                #if DEBUG || !targetEnvironment(macCatalyst)
                 let netT0 = Date()
                 let resp = try await chunks.response()
                 let ttfb = Int(Date().timeIntervalSince(netT0) * 1000)
@@ -1128,6 +1222,9 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                         DYLiveModel.log("DDSTREAMNET \(e.id.suffix(6)) \((resp as? HTTPURLResponse)?.statusCode ?? -1) at=\(range.lowerBound / 1024)KB len=\(kb)KB ttfb=\(ttfb)ms total=\(ms)ms \(kb * 1000 / Int64(ms))KB/s sink=\(sink != nil)")
                     }
                 }
+                #else
+                let resp = try await chunks.response()
+                #endif
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 206 || http.statusCode == 200 else {
                     let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
                     if target == e.resolved { e.lock.lock(); e.resolved = nil; e.lock.unlock() }
@@ -1165,13 +1262,21 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 for try await chunk in chunks.data {
                     buf.append(chunk)
                     if buf.count >= 64 * 1024 { try flush() }
+                    #if targetEnvironment(macCatalyst)
+                    // 不支持 Range 的服务器可能返回超大整片，取够本次请求即停。
+                    if http.statusCode == 200, offset + Int64(buf.count) >= range.upperBound { break }
+                    #endif
                 }
                 if !buf.isEmpty { try flush() }
+                #if !targetEnvironment(macCatalyst)
                 e.lock.lock(); e.saveMeta(); e.closeWriter(); e.lock.unlock()
                 DYStreamStore.shared.finishIfComplete(e)
+                #endif
                 return
             } catch {
+                #if !targetEnvironment(macCatalyst)
                 e.lock.lock(); e.saveMeta(); e.closeWriter(); e.lock.unlock()
+                #endif
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
                 // 回前台作废的旧连接：不换地址、不清跳转结果，直接抛给调用方从「已写到哪」重算再拉
                 // （serve 已经按块喂过播放器，这里原地重下同一段会把重复字节喂进去）

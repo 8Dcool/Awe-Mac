@@ -8,6 +8,7 @@ struct SettingsScreen: View {
     @State private var wifi = QualityPreference[cellular: false]
     @State private var cellular = QualityPreference[cellular: true]
     @State private var cache: Int?
+    @State private var memoryBytes = 0
     @AppStorage(Appearance.key) private var appearance = 0
 
     var body: some View {
@@ -19,19 +20,34 @@ struct SettingsScreen: View {
                     Toggle("隐藏消息未读角标", isOn: Bindable(router).hidesBadge).tint(.green)
                 }
                 Section("清晰度") {
+                    #if targetEnvironment(macCatalyst)
+                    picker("默认清晰度", $wifi) { QualityPreference[cellular: false] = $0 }
+                    #else
                     picker("Wi-Fi", $wifi) { QualityPreference[cellular: false] = $0 }
                     picker("蜂窝网络", $cellular) { QualityPreference[cellular: true] = $0 }
+                    #endif
                 }
                 danmaku
                 Section("存储") {
+                    #if targetEnvironment(macCatalyst)
+                    LabeledContent("视频内存缓存", value: String(format: "%.1f / %d MiB", Double(memoryBytes) / 1048576, AweClient.videoMemoryLimit / 1048576))
+                        .task {
+                            while !Task.isCancelled {
+                                memoryBytes = AweClient.videoMemoryBytes
+                                try? await Task.sleep(for: .seconds(1))
+                            }
+                        }
+                    LabeledContent("旧版视频磁盘缓存", value: cache.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "–")
+                    #else
                     LabeledContent("缓存", value: cache.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "–")
+                    #endif
                     Button("清除缓存") {
                         Task {
                             await Task.detached { AweClient.clearCache() }.value
                             await measure()
                         }
                     }
-                    .disabled((cache ?? 0) == 0)
+                    .disabled((cache ?? 0) == 0 && memoryBytes == 0)
                 }
                 Section {
                     Link(destination: URL(string: "https://github.com/huami1314/Awe/issues")!) {
@@ -42,7 +58,9 @@ struct SettingsScreen: View {
                 }
                 Section {
                     VersionRow()
+                    #if !targetEnvironment(macCatalyst)
                     UpdateRow()
+                    #endif
                     NavigationLink("开源许可") { LicensesScreen().page() }
                 }
                 if client.session == .signedIn {
@@ -67,7 +85,12 @@ struct SettingsScreen: View {
     }
 
     private func picker(_ title: String, _ value: Binding<Quality>, _ save: @escaping (Quality) -> Void) -> some View {
-        Picker(title, selection: value) { ForEach(QualityPreference.choices, id: \.self) { Text($0.title).tag($0) } }
+        Picker(title, selection: value) {
+            ForEach(QualityPreference.choices, id: \.self) { Text($0.title).tag($0) }
+            #if targetEnvironment(macCatalyst)
+            ForEach([Quality.lines(1440), .lines(2160)], id: \.self) { Text($0.title).tag($0) }
+            #endif
+        }
             .onChange(of: value.wrappedValue) { _, q in save(q) }
     }
 

@@ -31,7 +31,9 @@ struct PageBar: View {
             let part = index < clock.page ? 1 : index > clock.page ? 0 : clock.isHeld ? 1 : min(clock.pageProgress, 1)
             Rectangle().fill(.white)
                 .scaleEffect(x: part, anchor: .leading)
+                #if !targetEnvironment(macCatalyst)
                 .animation(index == clock.page && !clock.isHeld && part > 0 ? .linear(duration: 0.25) : nil, value: part)
+                #endif
         }
     }
 }

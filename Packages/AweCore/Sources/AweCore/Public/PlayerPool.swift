@@ -55,6 +55,11 @@ public final class PlayerPool {
     @ObservationIgnored public private(set) var currentID: String?
     /// 播完一遍时调用。返回 true 表示外面已经处理（比如自动翻下一条），否则循环播放
     @ObservationIgnored public var onFinish: (() -> Bool)?
+    #if targetEnvironment(macCatalyst)
+    @ObservationIgnored public var onVideoTick: ((String) -> Void)?
+    // 听抖音会接管并清空 onFinish，视频翻页单独保留。
+    @ObservationIgnored public var onVideoFinish: (() -> Bool)?
+    #endif
     /// 用户暂停或继续了，画面上的播放标记跟着变
     @ObservationIgnored public var onPause: ((Bool) -> Void)?
     public var rate: Float = 1 { didSet { if rate != oldValue { rateChanged() } } }
@@ -303,6 +308,9 @@ public final class PlayerPool {
     /// 放完一遍：外面不管就从头再来
     private func finished(_ s: Slot) {
         if onFinish?() == true { return }
+        #if targetEnvironment(macCatalyst)
+        if !listens, !suspended, !clock.isPaused, onVideoFinish?() == true { return }
+        #endif
         if s.leads { s.sound?.lead(at: 0, rate: effectiveRate); return }
         s.player.seek(to: .zero)
         s.player.rate = effectiveRate
@@ -410,6 +418,9 @@ public final class PlayerPool {
                 let d = item.duration.seconds
                 if d.isFinite, d > 0, abs(d - self.clock.duration) > 0.05 { self.clock.duration = d }
                 guard streamed else { return }
+                #if targetEnvironment(macCatalyst)
+                self.onVideoTick?(id)
+                #endif
                 DYStreamStore.shared.setPlayhead(id, now)
                 if let r = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(t) }) {
                     DYStreamStore.shared.setBuffered(id, r.end.seconds - now)
@@ -426,6 +437,9 @@ public final class PlayerPool {
             Task { @MainActor in
                 guard let self, self.currentID == id else { return }
                 self.clock.isWaiting = waiting
+                #if targetEnvironment(macCatalyst)
+                self.onVideoTick?(id)
+                #endif
                 if waiting, streamed { self.resumeWhenReady(id, p) }
             }
         }

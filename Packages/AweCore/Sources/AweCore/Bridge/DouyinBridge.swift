@@ -370,14 +370,28 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         if let webIfLoaded { webIfLoaded.load(URLRequest(url: startURL)) } else { _ = web }
     }
 
+    #if targetEnvironment(macCatalyst)
+    private static let webContainer = UIView(frame: CGRect(x: -2, y: -2, width: 1, height: 1))
+    #endif
+
     /// 要挂在窗口里脚本才跑得动。放在最底层，被界面整个盖住。
     private static func attach(_ w: WKWebView) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         guard let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first else { return }
+        #if targetEnvironment(macCatalyst)
+        // 保持页面尺寸和脚本环境，裁掉无需在窗口中合成的内容。
+        let holder = webContainer
+        holder.clipsToBounds = true
+        holder.isUserInteractionEnabled = false
+        holder.accessibilityElementsHidden = true
+        if holder.superview !== window { window.insertSubview(holder, at: 0) }
+        holder.addSubview(w)
+        #else
         w.isUserInteractionEnabled = false
         w.accessibilityElementsHidden = true
         window.insertSubview(w, at: 0)
+        #endif
     }
 
     private final class ReadyWait {

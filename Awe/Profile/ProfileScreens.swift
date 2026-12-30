@@ -7,7 +7,7 @@ struct MeScreen: View {
     @Environment(AweClient.self) private var client
     @Environment(Router.self) private var router
     @State private var kind: Library = .posts
-    @State private var lists: [Library: Paged<Post>] = [:]
+    @State private var lists = PersonalLists()
     @State private var resume = GridResume()
 
     var body: some View {
@@ -30,7 +30,6 @@ struct MeScreen: View {
                 Button("消息", systemImage: "bubble") { router.open(.messages) }.badge(router.allUnread)
             }
         }
-        .onChange(of: client.generation) { lists = [:] }
     }
 
     private var content: some View {
@@ -40,15 +39,22 @@ struct MeScreen: View {
                 Picker("分类", selection: $kind) { ForEach(Library.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16).padding(.vertical, 12)
-                PostGrid(list: list(kind), name: kind.title, resume: resume).id(kind)
+                PostGrid(list: lists[kind], name: kind.title, resume: resume).id(kind)
             }
         }
         .watchedJump(resume)
         .refreshable {
-            await client.loadMe()
-            await list(kind).reload()
+            let selected = lists[kind]
+            guard !selected.isLoading else { return }
+            client.invalidateLibrary(kind)
+            async let profile: Void = client.loadMe()
+            await selected.reload()
+            await profile
         }
-        .task(id: kind) { if !list(kind).hasLoaded { await list(kind).loadMore() } }
+        .task { await lists.loadFirstPages() }
+        .task(id: kind) {
+            if kind == .history, !lists[kind].hasLoaded { await lists[kind].loadMore() }
+        }
     }
 
     /// 放在页面里：Duo 外屏右边那一栏放不下几个按钮
@@ -56,12 +62,27 @@ struct MeScreen: View {
         Button("设置", systemImage: "gearshape") { router.open(.settings) }
             .labelStyle(.iconOnly).fontWeight(.semibold).buttonStyle(.bordered).buttonBorderShape(.circle).foregroundStyle(.primary)
     }
+}
 
-    private func list(_ k: Library) -> Paged<Post> {
-        if let l = lists[k] { return l }
-        let l = Paged<Post> { try await AweClient.shared.library(k, $0) }
-        DispatchQueue.main.async { if lists[k] == nil { lists[k] = l } }
-        return l
+/// 视图与加载任务共用同一份分页对象。切换分类不会取消其他分类的首屏请求。
+@MainActor
+private final class PersonalLists {
+    private let pages = Dictionary(uniqueKeysWithValues: Library.allCases.map { kind in
+        (kind, Paged<Post> { try await AweClient.shared.library(kind, $0) })
+    })
+
+    subscript(_ kind: Library) -> Paged<Post> { pages[kind]! }
+
+    func loadFirstPages() async {
+        async let posts: Void = load(.posts)
+        async let likes: Void = load(.likes)
+        async let collects: Void = load(.collects)
+        _ = await (posts, likes, collects)
+    }
+
+    private func load(_ kind: Library) async {
+        let page = self[kind]
+        if !page.hasLoaded { await page.loadMore() }
     }
 }
 
@@ -71,13 +92,13 @@ struct AuthorScreen: View {
     @Environment(AweClient.self) private var client
     @Environment(Router.self) private var router
     @State private var profile: Profile?
-    @State private var followed: Bool
+    private var follow: AuthorFollow { Reactions.follow(author) }
+    private var followed: Bool { follow.isFollowed }
     @State private var list: Paged<Post>
     @State private var resume = GridResume()
 
     init(author: Author) {
         self.author = author
-        _followed = State(initialValue: author.isFollowed)
         _list = State(initialValue: Paged { try await AweClient.shared.posts(of: author, $0) })
     }
 
@@ -110,7 +131,7 @@ struct AuthorScreen: View {
         .task {
             async let works: Void = list.loadMore()
             do { profile = try await client.profile(author) } catch { router.handle(error) }
-            if client.session == .signedIn { followed = await client.isFollowing(author) }
+            await follow.refresh(author, client: client)
             await works
         }
     }
@@ -118,7 +139,7 @@ struct AuthorScreen: View {
     private func refresh() async {
         async let works: Void = list.reload()
         if let p = try? await client.profile(author) { profile = p }
-        if client.session == .signedIn { followed = await client.isFollowing(author) }
+        await follow.refresh(author, client: client)
         await works
     }
 
@@ -128,10 +149,7 @@ struct AuthorScreen: View {
     }
 
     private func toggle() {
-        guard client.session == .signedIn else { router.showsLogin = true; return }
-        let on = !followed
-        withAnimation(.snappy) { followed = on }
-        Task { do { try await client.setFollowed(author, on) } catch { withAnimation { followed = !on }; router.handle(error) } }
+        withAnimation(.snappy) { follow.toggle(author, client: client, router: router) }
     }
 }
 

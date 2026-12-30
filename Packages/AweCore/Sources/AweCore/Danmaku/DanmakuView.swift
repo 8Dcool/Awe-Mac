@@ -192,6 +192,10 @@ public final class DanmakuView: UIView {
     // MARK: 逐帧
 
     private func run() {
+        #if targetEnvironment(macCatalyst)
+        // 清屏或窄窗口隐藏弹幕时暂停逐帧回调。重新显示后由 sync 唤醒。
+        guard !isHidden, alpha > 0 else { return stop() }
+        #endif
         guard isOn, window != nil, clock.playing, !flying.isEmpty || cursor < queue.count else { return stop() }
         guard link == nil else { return }
         let l = CADisplayLink(target: Tick(self), selector: #selector(Tick.fire))
@@ -204,6 +208,9 @@ public final class DanmakuView: UIView {
     private func stop() { link?.invalidate(); link = nil }
 
     fileprivate func fire(_ l: CADisplayLink) {
+        #if targetEnvironment(macCatalyst)
+        guard !isHidden, alpha > 0 else { return stop() }
+        #endif
         render(clock.now(Date(timeIntervalSinceNow: max(0, l.targetTimestamp - CACurrentMediaTime()))))
     }
 

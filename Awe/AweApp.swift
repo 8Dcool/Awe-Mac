@@ -18,8 +18,72 @@ struct AweApp: App {
                 .modifier(DebugFrame())
                 #endif
         }
+        #if targetEnvironment(macCatalyst)
+        .commands { PlaybackCommands() }
+        #endif
     }
 }
+
+#if targetEnvironment(macCatalyst)
+extension FocusedValues {
+    @Entry var playingFeed: FeedModel?
+    @Entry var postActions: PostActions?
+}
+
+struct PostActions {
+    let like: () -> Void
+    let comments: () -> Void
+}
+
+@MainActor
+enum MacFullScreen {
+    private static var availableAt: ContinuousClock.Instant?
+
+    static func toggle() {
+        let now = ContinuousClock.now
+        if let availableAt, now < availableAt { return }
+        // Catalyst 没有直接暴露 NSWindow，通过 AppKit 的公开窗口操作切换全屏。
+        guard let app = NSClassFromString("NSApplication") as? NSObject.Type,
+              let shared = app.perform(NSSelectorFromString("sharedApplication"))?.takeUnretainedValue() as? NSObject,
+              let window = shared.value(forKey: "keyWindow") as? NSObject else { return }
+        let toggle = NSSelectorFromString("toggleFullScreen:")
+        guard window.responds(to: toggle) else { return }
+        // 全屏动画期间不再排入第二次切换。
+        availableAt = now.advanced(by: .milliseconds(800))
+        window.perform(toggle, with: nil)
+    }
+}
+
+private struct PlaybackCommands: Commands {
+    @AppStorage("autoPlayNextVideo") private var autoPlayNext = false
+    @FocusedValue(\.playingFeed) private var feed
+    @FocusedValue(\.postActions) private var actions
+
+    var body: some Commands {
+        CommandMenu("播放") {
+            Toggle("视频连播", isOn: $autoPlayNext)
+            Button("播放或暂停") { feed?.pool.togglePause() }
+                .keyboardShortcut(.space, modifiers: [])
+                .disabled(feed?.current == nil || feed?.current?.live != nil)
+            Divider()
+            Button("上一条") { feed?.onStep?(-1) }
+                .keyboardShortcut(.upArrow, modifiers: [])
+                .disabled((feed?.index ?? 0) == 0)
+            Button("下一条") { feed?.onStep?(1) }
+                .keyboardShortcut(.downArrow, modifiers: [])
+                .disabled((feed?.index ?? 0) + 1 >= (feed?.posts.count ?? 0))
+            Divider()
+            Button("点赞或取消点赞") { actions?.like() }
+                .keyboardShortcut("z", modifiers: [])
+                .disabled(actions == nil)
+            Button("打开评论") { actions?.comments() }
+                .disabled(actions == nil)
+            Button("切换全屏", action: MacFullScreen.toggle)
+                .disabled(feed == nil)
+        }
+    }
+}
+#endif
 
 #if DEBUG
 /// 没有对应机型的模拟器时，用 AWE_FRAME=393x852 在大屏上框出那个尺寸来看布局
@@ -166,11 +230,13 @@ struct RootView: View {
             Task { await router.recommended.renew() }
         }
         .onAppear { AweClient.logLaunch("root") }
+        #if !targetEnvironment(macCatalyst)
         .task {
             // 先让视频出来
             try? await Task.sleep(for: .seconds(4))
             await Updater.shared.peek()
         }
+        #endif
         .task(id: "\(client.generation)|\(client.session)") {
             router.unread = await client.unreadNotices()
             // 刚启动先让视频出来
@@ -195,7 +261,7 @@ struct RootView: View {
         case .post(let id): SinglePostScreen(id: id, isFront: router.path.last == route)
         case .author(let a): AuthorScreen(author: a).page()
         case .search: SearchScreen().page()
-        case .me: MeScreen().page()
+        case .me: MeScreen().id(client.generation).page()
         case .messages: MessagesScreen().page()
         case .notices: NoticesScreen().page()
         case .strangers: StrangersScreen().page()

@@ -55,6 +55,8 @@ public final class AweClient {
     }
 
     private func sessionChanged() async {
+        libraryPages.removeAll()
+        libraryRevision &+= 1
         DYNativeCookies.invalidate()
         bridge.reload()
         Resume.clear()
@@ -75,7 +77,9 @@ public final class AweClient {
     }
 
     public func loadMe() async {
-        guard let u = try? await bridge.selfProfile() else { return }
+        let account = generation
+        guard let u = try? await bridge.selfProfile(), account == generation, session == .signedIn else { return }
+        bridge.selfSecCache = u.secUid
         me = Profile(u)
         // 把自己的 uid 交给私信，免得它还没从响应里学到时，自己发的消息被判成对方的
         if let uid = (me?.author.uid).flatMap({ UInt64($0) }) { DYNativeIM.shared.seedSelf(uid) }
@@ -83,7 +87,12 @@ public final class AweClient {
     }
 
     /// 主页和搜索只有网页接口能用，第一次要现开一个隐藏网页。快要用到时先开好；只看视频不会开
-    public func warmUp() { _ = bridge.web }
+    public func warmUp() {
+        // Mac 上打开评论和返回作品墙不必提前启动网页，依赖网页的操作会自行加载。
+        #if !targetEnvironment(macCatalyst)
+        _ = bridge.web
+        #endif
+    }
 
     public nonisolated static func log(_ s: @autoclosure () -> String) { DYLiveModel.log(s()) }
 
@@ -170,10 +179,12 @@ public final class AweClient {
         if DebugInbox.isOn { return }
         #endif
         try await act("赞") { try await self.bridge.digg(post.id, like: on, itemType: post.raw.diggItemType) }
+        invalidateLibrary(.likes)
     }
 
     public func setCollected(_ post: Post, _ on: Bool) async throws {
         try await act("收藏") { try await self.bridge.favorite(post.id, add: on) }
+        invalidateLibrary(.collects)
     }
 
     public func notInterested(_ post: Post) async throws { try await act("不感兴趣") { try await self.bridge.dislike(post.id) } }
@@ -269,8 +280,25 @@ public final class AweClient {
         return try await wrap { Self.page(try await self.bridge.userPosts(sec, cursor: cursor ?? "0")) }
     }
 
+    // 只在内存中短暂保留每个分类的第一页，历史记录始终按需获取。
+    @ObservationIgnored private var libraryPages: [Library: (expires: ContinuousClock.Instant, page: Page<Post>)] = [:]
+    @ObservationIgnored private var libraryRevision = 0
+
+    public func invalidateLibrary(_ kind: Library) {
+        libraryPages[kind] = nil
+        libraryRevision &+= 1
+    }
+
     public func library(_ kind: Library, _ cursor: String?) async throws -> Page<Post> {
-        try await wrap { Self.page(try await self.bridge.myList(kind.kind, cursor: cursor ?? "0")) }
+        let cacheable = cursor == nil && kind != .history && session == .signedIn
+        if cacheable, let cached = libraryPages[kind], cached.expires > .now { return cached.page }
+        let account = generation, revision = libraryRevision
+        let page = try await wrap { Self.page(try await self.bridge.myList(kind.kind, cursor: cursor ?? "0")) }
+        guard account == generation else { throw CancellationError() }
+        if cacheable, revision == libraryRevision {
+            libraryPages[kind] = (.now.advanced(by: .seconds(30)), page)
+        }
+        return page
     }
 
     // MARK: 搜索
@@ -383,6 +411,10 @@ public final class AweClient {
 
     // MARK: 缓存
 
+    #if targetEnvironment(macCatalyst)
+    public nonisolated static var videoMemoryBytes: Int { VideoMemoryCache.shared.usedBytes }
+    public nonisolated static var videoMemoryLimit: Int { VideoMemoryCache.capacity }
+    #endif
     public nonisolated static func cacheBytes() -> Int { DYVideoCache.usedBytes() + DYStreamStore.shared.usedBytes() }
     public nonisolated static func clearCache() {
         DYVideoCache.clear()
