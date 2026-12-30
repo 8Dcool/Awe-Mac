@@ -162,6 +162,8 @@ final class FeedModel: Hashable {
     func renew() async {
         epoch += 1
         loading = false
+        // 换号后留着的这条，评论互动态按旧账号缓存着，清掉让重开时按新账号重拉
+        commentCache = nil
         guard !posts.isEmpty else { await reload(); return }
         let mine = epoch
         loading = true
